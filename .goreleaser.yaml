@@ -1,0 +1,63 @@
+# Releases the CLI on a v*.*.* tag (G217, D184): archives and bare binaries on GitHub, and the Homebrew cask in
+# airboxhq/homebrew-tap. The npm package fetches the bare binary for its platform and checks it against checksums.txt.
+version: 2
+project_name: airbox
+
+before:
+  hooks:
+    - sh scripts/completions.sh
+
+builds:
+  - id: airbox
+    binary: airbox
+    main: ./cmd/airbox
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - id: archives
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: airbox_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - README.md
+      - LICENSE
+      - completions/*
+  - id: binaries
+    formats: [binary]
+    name_template: airbox_{{ .Os }}_{{ .Arch }}
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+
+homebrew_casks:
+  - name: airbox
+    ids: [archives]
+    repository:
+      owner: airboxhq
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    directory: Casks
+    homepage: https://airboxhq.dev/docs/cli
+    description: WhatsApp and Instagram messages through the Airbox API
+    license: MIT
+    completions:
+      bash: completions/airbox.bash
+      zsh: completions/airbox.zsh
+      fish: completions/airbox.fish
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/airbox"]
+          end

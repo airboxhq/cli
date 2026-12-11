@@ -1,0 +1,17 @@
+# AGENTS.md
+
+This repository is the Airbox CLI, `airbox`: the Airbox API (WhatsApp and Instagram messages) from a terminal. It is written in Go on the Go SDK, github.com/airboxhq/airbox-go.
+
+## Using the CLI
+
+- The key comes from `--api-key`, `AIRBOX_API_KEY`, or the file `airbox login` saves. A test key starts with `abx_test_` and sends to the simulator only.
+- Output is JSON when stdout is not a terminal: the API's objects on stdout, `{"error": {"status", "code", "message", "request_id"}}` on stderr and exit code 1 on failure. Pass `--json` to get JSON in a terminal too.
+- `airbox docs search <query>` and `airbox docs read <slug>` read the docs without a key. https://airboxhq.dev/llms.txt indexes them, https://airboxhq.dev/llms-full.txt holds them in one file.
+- To add Airbox to a project rather than call it by hand, follow https://airboxhq.dev/agent-setup/SKILL.md.
+
+## Working on it
+
+- `cmd/airbox/main.go` sets the version, and each command group is a file in `internal/cli`. Commands call the SDK, never the API by hand, except `docs` (the public site) and `webhooks trigger` (your receiver).
+- Run `go vet ./...` and `go test ./...`. The tests stand up an `httptest` server for the API and the docs, and set `AIRBOX_BASE_URL` and `AIRBOX_SITE_URL` to it.
+- Help texts are short and plain. A new flag or command goes into the README and into https://airboxhq.dev/docs/cli, which is built in the Airbox app.
+- A `v*.*.*` tag releases: `.github/workflows/release.yml` runs the tests, GoReleaser builds the binaries and the Homebrew cask, and the npm package in `npm/` is staged with the tag's version. `npm/bin/airbox.js` downloads the binary for its platform and checks it against `checksums.txt`.
