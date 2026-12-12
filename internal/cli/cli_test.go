@@ -222,7 +222,7 @@ func TestLoginChecksTheKeySavesItForTheNextCommandsAndLogoutRemovesIt(t *testing
 	}
 }
 
-func TestWebhooksTriggerSignsAnEventTheSDKVerifies(t *testing.T) {
+func TestWebhooksTriggerSignsAnEventTheSDKVerifiesWithTheSecretFromTheFlagTheEnvironmentOrTheFoldersEnv(t *testing.T) {
 	secret := "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -246,6 +246,19 @@ func TestWebhooksTriggerSignsAnEventTheSDKVerifies(t *testing.T) {
 	}
 	if wrong.code != 1 || !strings.Contains(wrong.stderr, "answered 400") {
 		t.Errorf("got %+v", wrong)
+	}
+
+	t.Chdir(filepath.Dir(project(t, "AIRBOX_WEBHOOK_SECRET="+secret)))
+	t.Setenv("AIRBOX_WEBHOOK_SECRET", "")
+	fromFile := run(t, nil, "", false, "webhooks", "trigger", server.URL)
+	t.Setenv("AIRBOX_WEBHOOK_SECRET", "whsec_d3Jvbmc=")
+	environmentFirst := run(t, nil, "", false, "webhooks", "trigger", server.URL)
+
+	if fromFile.code != 0 || !strings.Contains(fromFile.stdout, `"status": 204`) {
+		t.Errorf("got %+v", fromFile)
+	}
+	if environmentFirst.code != 1 || !strings.Contains(environmentFirst.stderr, "answered 400") {
+		t.Errorf("got %+v", environmentFirst)
 	}
 }
 
@@ -282,5 +295,52 @@ func TestDocsSearchRanksATitleMatchFirstAndReadTakesAnAddress(t *testing.T) {
 	}
 	if missing.code != 1 {
 		t.Errorf("got %+v", missing)
+	}
+}
+
+func TestEveryCommandReadsTheKeyAndItsAddressFromTheFoldersEnvAfterTheFlagAndTheEnvironment(t *testing.T) {
+	var calls []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+r.Header.Get("Authorization"))
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusCreated)
+		}
+		_, _ = io.WriteString(w, `{"id":"0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e","status":"delivered"}`)
+	}))
+	defer server.Close()
+	env := project(t, "AIRBOX_API_KEY=abx_test_project", "AIRBOX_BASE_URL="+server.URL+"/v1")
+	t.Chdir(filepath.Dir(env))
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, err := saveConfig(config{APIKey: "abx_test_saved"}); err != nil {
+		t.Fatal(err)
+	}
+	simulate := []string{"simulate", "--from", "+77011234567", "--text", "Hello"}
+	get := []string{"messages", "get", "0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e"}
+
+	steps := []struct {
+		key, base string
+		args      []string
+		want      string
+	}{
+		{"", "", simulate, "POST /v1/test/inbound Bearer abx_test_project"},
+		{"", "", get, "GET /v1/messages/0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e Bearer abx_test_project"},
+		{"", server.URL + "/v1", append([]string{"--api-key", "abx_test_flag"}, simulate...), "POST /v1/test/inbound Bearer abx_test_flag"},
+		{"abx_test_environment", server.URL + "/v1", get, "GET /v1/messages/0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e Bearer abx_test_environment"},
+		{"", server.URL + "/v1", simulate, "POST /v1/test/inbound Bearer abx_test_saved"},
+	}
+	for number, step := range steps {
+		if number == len(steps)-1 {
+			if err := os.Remove(env); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("AIRBOX_API_KEY", step.key)
+		t.Setenv("AIRBOX_BASE_URL", step.base)
+		calls = nil
+		var stdout, stderr bytes.Buffer
+		a := &app{version: "1.2.3", stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr}
+		if code := a.run(step.args); code != 0 || len(calls) != 1 || calls[0] != step.want {
+			t.Fatalf("%v gave %d and %v, want %q: %s", step.args, code, calls, step.want, stderr.String())
+		}
 	}
 }

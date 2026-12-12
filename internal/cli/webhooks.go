@@ -50,12 +50,16 @@ func (a *app) triggerCommand() *cobra.Command {
 webhook-id, webhook-timestamp and webhook-signature headers. Your receiver should
 verify it with the same signing secret and answer 2xx.
 
-The secret comes from --secret or AIRBOX_WEBHOOK_SECRET and starts with whsec_.`,
+The secret comes from --secret, then AIRBOX_WEBHOOK_SECRET in the environment, then
+the project's .env, and starts with whsec_.`,
 		Example: `  AIRBOX_WEBHOOK_SECRET=whsec_... airbox webhooks trigger http://localhost:3000/webhooks/airbox`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if secret == "" {
-				secret = os.Getenv("AIRBOX_WEBHOOK_SECRET")
+				secret = os.Getenv(secretVariable)
+			}
+			if _, env, err := projectOf(""); secret == "" && err == nil {
+				secret, _ = readEnvValue(env, secretVariable)
 			}
 			key, err := signingKey(secret)
 			if err != nil {
@@ -108,7 +112,7 @@ The secret comes from --secret or AIRBOX_WEBHOOK_SECRET and starts with whsec_.`
 
 func signingKey(secret string) ([]byte, error) {
 	if secret == "" {
-		return nil, errors.New("pass --secret or set AIRBOX_WEBHOOK_SECRET: the webhook's signing secret, whsec_...")
+		return nil, errors.New("pass --secret, or set AIRBOX_WEBHOOK_SECRET in the environment or the project's .env: the webhook's signing secret, whsec_...")
 	}
 	encoded := strings.TrimPrefix(secret, "whsec_")
 	key, err := base64.StdEncoding.DecodeString(encoded)

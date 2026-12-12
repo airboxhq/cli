@@ -22,7 +22,7 @@ import (
 const DefaultSiteURL = "https://airboxhq.dev"
 
 // noKey is what a command that needs a key says without one.
-var noKey = errors.New("no API key: run airbox login, or set AIRBOX_API_KEY. A test key comes with sign-up: https://airboxhq.dev/docs/quickstart")
+var noKey = errors.New("no API key: run airbox login, or set AIRBOX_API_KEY in the environment or the project's .env. A test key comes with sign-up: https://airboxhq.dev/docs/quickstart")
 
 type app struct {
 	version   string
@@ -78,7 +78,8 @@ func (a *app) command() *cobra.Command {
 		Long: `airbox sends and reads WhatsApp and Instagram messages through the Airbox API.
 
 A test key sends to the simulator, so nothing reaches a real phone. Save one with
-airbox login, or set AIRBOX_API_KEY. A coding agent with no key runs airbox signup.
+airbox login, or set AIRBOX_API_KEY in the environment or the project's .env.
+A coding agent with no key runs airbox signup.
 Output is JSON when it goes to a pipe or a file, and with --json.
 
 Docs: https://airboxhq.dev/docs`,
@@ -86,7 +87,7 @@ Docs: https://airboxhq.dev/docs`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
-	root.PersistentFlags().StringVar(&a.apiKey, "api-key", "", "API key, instead of AIRBOX_API_KEY or the saved one")
+	root.PersistentFlags().StringVar(&a.apiKey, "api-key", "", "API key, instead of AIRBOX_API_KEY, the project's .env or the saved one")
 	root.PersistentFlags().BoolVar(&a.asJSON, "json", false, "print JSON, also in a terminal")
 	root.PersistentFlags().StringVar(&a.workspace, "workspace", "", "the workspace an agent's account works in, by id")
 
@@ -110,25 +111,14 @@ Docs: https://airboxhq.dev/docs`,
 	return root
 }
 
-// key is the API key to use: the flag, then AIRBOX_API_KEY, then the one airbox login saved.
-func (a *app) key() string {
-	if a.apiKey != "" {
-		return a.apiKey
-	}
-	if key := os.Getenv("AIRBOX_API_KEY"); key != "" {
-		return key
-	}
-
-	return loadConfig().APIKey
-}
-
+// client calls the API with the key keyFor finds, reading the .env of the folder it runs in.
 func (a *app) client() (*airbox.Client, error) {
-	key := a.key()
-	if key == "" {
+	who := a.keyFor("")
+	if who.bearer == "" {
 		return nil, noKey
 	}
 
-	return airbox.NewClient(key, airbox.WithHTTPClient(a.http())), nil
+	return airbox.NewClient(who.bearer, airbox.WithBaseURL(who.base), airbox.WithHTTPClient(a.http())), nil
 }
 
 // http names the CLI in the user agent, before the SDK's own name, and sends --workspace as the Workspace header.

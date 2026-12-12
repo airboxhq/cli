@@ -81,8 +81,11 @@ type credential struct {
 // keyFor is a key and its API: --api-key, AIRBOX_API_KEY, the project's .env with its AIRBOX_BASE_URL, then the key
 // airbox login saved.
 func (a *app) keyFor(env string) credential {
-	if a.apiKey != "" || os.Getenv(keyVariable) != "" {
-		return credential{bearer: a.key(), base: baseURL()}
+	if a.apiKey != "" {
+		return credential{bearer: a.apiKey, base: baseURL()}
+	}
+	if key := os.Getenv(keyVariable); key != "" {
+		return credential{bearer: key, base: baseURL()}
 	}
 	if _, envPath, err := projectOf(env); err == nil {
 		if key, _ := readEnvValue(envPath, keyVariable); key != "" {

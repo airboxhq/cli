@@ -4,7 +4,7 @@ This repository is the Airbox CLI, `airbox`: the Airbox API (WhatsApp and Instag
 
 ## Using the CLI
 
-- The key comes from `--api-key`, `AIRBOX_API_KEY`, or the file `airbox login` saves. A test key starts with `abx_test_` and sends to the simulator only.
+- Every command takes the key from `--api-key`, then `AIRBOX_API_KEY` in the environment, then the project's `.env` with its `AIRBOX_BASE_URL`, then the file `airbox login` saves. No need to source `.env` first. A test key starts with `abx_test_` and sends to the simulator only.
 - Output is JSON when stdout is not a terminal: the API's objects on stdout, `{"error": {"status", "code", "message", "request_id"}}` on stderr and exit code 1 on failure. Pass `--json` to get JSON in a terminal too.
 - `airbox docs search <query>` and `airbox docs read <slug>` read the docs without a key. https://airboxhq.dev/llms.txt indexes them, https://airboxhq.dev/llms-full.txt holds them in one file.
 - With no key, `airbox signup --name "<your product>, <the project>"` signs up for a sandbox and saves a test key in `.env`. `airbox claim <email>` has the person claim it: write the link, the code and the email in your reply, the email in bold, as the link works only for that address. Never offer to read the person's mail: confirming the email and typing the code are theirs. `airbox workspaces current` shows what is left to go live. After the claim, `airbox workspaces list`, `airbox workspaces create <name>` and `airbox keys create --workspace <id> --env <file>` work across the person's account. `signup` and `keys create` stop with exit code 6 when the file holds a key already: give each client its own file with `--env`, or pass `--force` to replace the key. `--workspace` sends the `Workspace` header on any command.

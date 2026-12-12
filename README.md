@@ -22,7 +22,7 @@ Or download a binary for macOS, Linux or Windows from the [releases](https://git
 airbox login
 ```
 
-Paste your API key. It is checked with the API, then saved in `~/.config/airbox/config.json`, readable by you only. `AIRBOX_API_KEY` in the environment, or `--api-key`, takes its place. A test key (`abx_test_`) sends to the simulator, so nothing reaches a real phone.
+Paste your API key. It is checked with the API, then saved in `~/.config/airbox/config.json`, readable by you only. `--api-key`, or `AIRBOX_API_KEY` in the environment or in the project's `.env`, takes its place. A test key (`abx_test_`) sends to the simulator, so nothing reaches a real phone.
 
 ## Sign up as an agent
 
@@ -56,7 +56,7 @@ After the claim the agent's sign-in works across the person's account, in test m
 
 `signup` and `keys create` also write `AIRBOX_BASE_URL` into `.env` when the API is not the default one, so a key for a local or staging server carries its address.
 
-`workspaces current` shows the workspace the key works in, test or live, and the steps left to go live with their pages. It reads the key from `.env` too. The whole flow by hand is in [auth.md](https://airboxhq.dev/auth.md).
+`workspaces current` shows the workspace the key works in, test or live, and the steps left to go live with their pages. The whole flow by hand is in [auth.md](https://airboxhq.dev/auth.md).
 
 ## Send
 
@@ -84,10 +84,10 @@ airbox channels list
 ```bash
 airbox simulate --from +77011234567 --text "Hello! Is my order ready?"
 airbox webhooks listen --forward-to http://localhost:3000/webhooks/airbox
-AIRBOX_WEBHOOK_SECRET=whsec_... airbox webhooks trigger http://localhost:3000/webhooks/airbox
+airbox webhooks trigger http://localhost:3000/webhooks/airbox
 ```
 
-`simulate` writes to your workspace as a customer, with a test key. `webhooks listen` forwards the workspace's test events to your receiver as Airbox sent them, body and signature headers byte for byte, so nothing has to be public. It saves the listen secret, the same every session, as `AIRBOX_WEBHOOK_SECRET` in `.env`, and stops with exit code 6 when the file holds another one, unless you pass `--force`. It runs until Ctrl-C and prints one line per event, such as `message.received msg_01J… → 200 in 34 ms`, so an agent runs it in the background. `webhooks trigger` sends a signed sample event to your receiver, so you can check its signature code.
+`simulate` writes to your workspace as a customer, with a test key. `webhooks listen` forwards the workspace's test events to your receiver as Airbox sent them, body and signature headers byte for byte, so nothing has to be public. It saves the listen secret, the same every session, as `AIRBOX_WEBHOOK_SECRET` in `.env`, and stops with exit code 6 when the file holds another one, unless you pass `--force`. It runs until Ctrl-C and prints one line per event, such as `message.received msg_01J… → 200 in 34 ms`, so an agent runs it in the background. `webhooks trigger` sends a signed sample event to your receiver, so you can check its signature code. It signs with `--secret`, then `AIRBOX_WEBHOOK_SECRET` in the environment, then the one in `.env`, such as the listen secret.
 
 ## Docs
 
