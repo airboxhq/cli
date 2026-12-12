@@ -69,7 +69,8 @@ func TestWorkspacesCreateAndKeysCreateWorkInTheNamedWorkspaceAndSaveTheKey(t *te
 		t.Errorf("printed %q", made.stdout)
 	}
 
-	key := agentRun(t, api, config, false, nil, "keys", "create", "--workspace", "w2", "--env", env)
+	client := filepath.Join(project, ".env.shop")
+	key := agentRun(t, api, config, false, nil, "keys", "create", "--workspace", "w2", "--env", client)
 
 	if key.code != 0 || api.keyTokens[1] != "Bearer token-before" || api.last().Get("Workspace") != "w2" {
 		t.Fatalf("got %+v, keys %v", key, api.keyTokens)
@@ -77,8 +78,32 @@ func TestWorkspacesCreateAndKeysCreateWorkInTheNamedWorkspaceAndSaveTheKey(t *te
 	if strings.Contains(key.stdout+key.stderr, "abx_test_second") {
 		t.Error("printed the key")
 	}
-	if got := read(t, env); !strings.HasPrefix(got, "AIRBOX_API_KEY=abx_test_second\n") {
+	if got := read(t, client); !strings.HasPrefix(got, "AIRBOX_API_KEY=abx_test_second\n") {
+		t.Errorf("%s is %q", client, got)
+	}
+	if got := read(t, env); !strings.HasPrefix(got, "AIRBOX_API_KEY=abx_test_first\n") {
 		t.Errorf(".env is %q", got)
+	}
+}
+
+func TestKeysCreateLeavesAFileThatHoldsAKeyAloneUnlessForced(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	env := filepath.Join(project, ".env")
+
+	refused := agentRun(t, api, config, false, nil, "keys", "create", "--workspace", "w2", "--env", env)
+
+	if refused.code != exitKeyInFile || !strings.Contains(refused.stderr, "--env <file>") || !strings.Contains(refused.stderr, "--force") || len(api.keyTokens) != 1 || len(api.bearers) != 0 {
+		t.Fatalf("got %+v, keys %v", refused, api.keyTokens)
+	}
+	if got := read(t, env); !strings.HasPrefix(got, "AIRBOX_API_KEY=abx_test_first\n") {
+		t.Errorf(".env is %q", got)
+	}
+
+	forced := agentRun(t, api, config, false, nil, "keys", "create", "--workspace", "w2", "--env", env, "--force")
+
+	if forced.code != 0 || !strings.HasPrefix(read(t, env), "AIRBOX_API_KEY=abx_test_second\n") {
+		t.Fatalf("got %+v, .env %q", forced, read(t, env))
 	}
 }
 
@@ -87,7 +112,7 @@ func TestKeysCreateSaysWhenTheAccountNeedsAWorkspaceNamed(t *testing.T) {
 	config, project := signedUp(t, api)
 	api.keyRefusal = "workspace_required"
 
-	got := agentRun(t, api, config, true, nil, "keys", "create", "--env", filepath.Join(project, ".env"))
+	got := agentRun(t, api, config, true, nil, "keys", "create", "--env", filepath.Join(project, ".env"), "--force")
 
 	if got.code != 1 || !strings.Contains(got.stderr, "Workspace header") || !strings.Contains(got.stderr, "code: workspace_required") {
 		t.Fatalf("got %+v", got)

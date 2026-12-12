@@ -307,21 +307,30 @@ func (a *app) keysCommand() *cobra.Command {
 
 func (a *app) createKeyCommand() *cobra.Command {
 	var env, name string
+	var force bool
 
 	command := &cobra.Command{
 		Use:   "create",
 		Short: "Make a test key and save it in the project's .env",
-		Long: `Makes a test key with the project's agent sign-in and saves it in .env as
-AIRBOX_API_KEY, in place of the one there. The key is never printed. With several
+		Long: `Makes a test key with the project's agent sign-in and saves it as AIRBOX_API_KEY
+in .env, or the file --env names. The key is never printed. With several
 workspaces in the account, name one with --workspace: airbox workspaces list shows
-their ids.`,
-		Example: `  airbox keys create --workspace 0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e`,
+their ids.
+
+When the file holds a key already it makes none and stops: save the new key in
+another file with --env, such as one for each client, or pass --force to replace it.
+
+Exit codes: 0 saved, 6 the file holds a key already, 1 anything else.`,
+		Example: `  airbox keys create --workspace 0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e --env .env.shop`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := a.context(cmd)
 			_, envPath, err := projectOf(env)
 			if err != nil {
 				return err
+			}
+			if current, _ := readEnvValue(envPath, keyVariable); current != "" && !force {
+				return &exitError{exitKeyInFile, fmt.Errorf("%s already holds %s: save the new key in another file with --env <file>, or pass --force to replace it", envPath, keyVariable)}
 			}
 			agent, err := a.agentFor(ctx, env)
 			if err != nil {
@@ -357,6 +366,7 @@ their ids.`,
 	}
 	command.Flags().StringVar(&env, "env", ".env", "the project's .env file")
 	command.Flags().StringVar(&name, "name", "", "the key's name, the agent's own by default")
+	command.Flags().BoolVar(&force, "force", false, "replace the key the file holds")
 
 	return command
 }

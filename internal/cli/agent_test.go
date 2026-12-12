@@ -260,7 +260,7 @@ func TestSignupLeavesAKeyInEnvAloneUnlessForced(t *testing.T) {
 
 	got := agentRun(t, api, config, false, nil, "signup", "--env", env)
 
-	if got.code != 1 || !strings.Contains(got.stderr, "--force") || len(api.calls) != 0 {
+	if got.code != exitKeyInFile || !strings.Contains(got.stderr, "--env <file>") || !strings.Contains(got.stderr, "--force") || len(api.calls) != 0 {
 		t.Fatalf("got %+v after %v", got, api.calls)
 	}
 
@@ -317,7 +317,7 @@ func TestClaimPrintsTheLinkAndCodeWaitsThroughPendingAndSlowDownAndKeepsTheKey(t
 	got := agentRun(t, api, config, false, &waits, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env"))
 
 	want := "Claim link: " + api.server.URL + "/area/agent/claim/abc123\nCode: 482915\n"
-	if got.code != 0 || !strings.HasPrefix(got.stdout, want) || !strings.Contains(got.stdout, "keeps working") {
+	if got.code != 0 || !strings.HasPrefix(got.stdout, want) || !strings.Contains(got.stdout, "the email in bold") || !strings.Contains(got.stdout, "sign in as person@shop.kz, no other address") || !strings.Contains(got.stdout, "keeps working") {
 		t.Fatalf("got %+v", got)
 	}
 	if len(api.claims) != 1 || api.claims[0]["email"] != "person@shop.kz" || api.claims[0]["claim_token"] != "claim-secret" {

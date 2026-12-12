@@ -34,6 +34,7 @@ const (
 	exitCodeExpired    = 3
 	exitSandboxExpired = 4
 	exitRateLimited    = 5
+	exitKeyInFile      = 6
 )
 
 // exitError ends a command with its own exit code.
@@ -115,6 +116,9 @@ outside the project, and no key or token is printed.
 
 The sandbox lasts 72 hours. Run airbox claim with the person's email to keep it.
 
+With a key in the file already it stops with exit code 6: name another file with
+--env, or pass --force to sign up again and replace the key.
+
 Prints plain lines, also to a pipe. Pass --json for JSON.`,
 		Example: `  airbox signup --name "Claude Code, shop-backend"`,
 		Args:    cobra.NoArgs,
@@ -126,7 +130,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 				return err
 			}
 			if current, _ := readEnvValue(envPath, keyVariable); current != "" && !force {
-				return fmt.Errorf("%s already has %s: pass --force to sign up again and replace it", envPath, keyVariable)
+				return &exitError{exitKeyInFile, fmt.Errorf("%s already holds %s: name another file with --env <file>, or pass --force to sign up again and replace it", envPath, keyVariable)}
 			}
 
 			base := baseURL()
@@ -200,8 +204,10 @@ func (a *app) claimCommand() *cobra.Command {
 		Use:   "claim [email]",
 		Short: "Have the person claim this agent into their account",
 		Long: `Starts the claim with the person's email and prints the link and the code. Write
-both in your reply to the person: they open the link, sign up or sign in as that
-email and type the code. airbox claim waits for them, so run it in the background.
+the link, the code and the email in your reply to the person, the email in bold:
+the link works only for that address. They open it, sign up or sign in with that
+email and no other, and type the code. airbox claim waits for them, so run it in
+the background.
 
 The sandbox becomes a workspace in the person's account and the key in .env keeps
 working. airbox claim keeps only the identity assertion the claim gave and forgets
@@ -448,7 +454,7 @@ func (a *app) showClaim(attempt *claimAttempt) error {
 	}
 	fmt.Fprintf(a.stdout, "Claim link: %s\n", attempt.VerificationURI)
 	fmt.Fprintf(a.stdout, "Code: %s\n", attempt.UserCode)
-	fmt.Fprintf(a.stdout, "Write both in your reply to the person. They sign up or sign in as %s and type the code. Waiting until %s.\n", attempt.Email, attempt.ExpiresAt)
+	fmt.Fprintf(a.stdout, "Write the link, the code and the email in your reply to the person, with the email in bold. They sign up or sign in as %s, no other address: the link works only for that one. Then they type the code. Waiting until %s.\n", attempt.Email, attempt.ExpiresAt)
 
 	return nil
 }
