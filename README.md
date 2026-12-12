@@ -24,6 +24,28 @@ airbox login
 
 Paste your API key. It is checked with the API, then saved in `~/.config/airbox/config.json`, readable by you only. `AIRBOX_API_KEY` in the environment, or `--api-key`, takes its place. A test key (`abx_test_`) sends to the simulator, so nothing reaches a real phone.
 
+## Sign up as an agent
+
+```bash
+airbox signup --name "Claude Code, shop-backend"
+airbox claim person@example.com
+airbox workspace
+```
+
+A coding agent with no key signs up by itself. `signup` gets a sandbox workspace in test mode and saves a test key in the project's `.env` as `AIRBOX_API_KEY`, adding `.env` to `.gitignore`. The claim token and the identity assertion stay in `~/.config/airbox/agents.json`, outside the project, and no key or token is printed. `--name` is who you are, shown to the person.
+
+`claim` starts the claim with the person's email, prints the link and the code, and waits for the person to type it: write both in your reply, and run it in the background. Then it saves a new key in `.env` and keeps only the claim's assertion. Run it with no email to show the same link and code again after an interruption. It never asks for input, and its exit code says what to do next:
+
+| Code | What to do |
+| --- | --- |
+| 0 | Claimed. |
+| 3 | The code ran out or was typed wrong too often: run `airbox claim` again for a new one. |
+| 4 | The sandbox ran out: run `airbox signup` again. |
+| 5 | Too many tries: wait a minute. |
+| 1 | Anything else, as the message says. |
+
+`workspace` shows the workspace the key works in, test or live, and the steps left to go live with their pages. It reads the key from `.env` too. The whole flow by hand is in [auth.md](https://airboxhq.dev/auth.md).
+
 ## Send
 
 ```bash
@@ -65,7 +87,7 @@ No key needed.
 
 ## Output
 
-In a terminal, lists print as tables and errors as text with the API's code and request id. Through a pipe or into a file, and with `--json`, everything is JSON: the API's own objects on stdout, `{"error": {...}}` on stderr, exit code 1 on failure.
+In a terminal, lists print as tables and errors as text with the API's code and request id. Through a pipe or into a file, and with `--json`, everything is JSON: the API's own objects on stdout, `{"error": {...}}` on stderr, exit code 1 on failure. `signup` and `claim` print plain lines to a pipe too, so an agent can pass on the link and the code, and JSON with `--json`.
 
 ## License
 

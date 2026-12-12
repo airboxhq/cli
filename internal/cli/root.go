@@ -29,6 +29,11 @@ type app struct {
 	stdout  io.Writer
 	stderr  io.Writer
 	tty     bool
+	// plain keeps a command's lines plain to a pipe too, JSON only with --json.
+	plain bool
+	// clock and sleep stand in for time in tests.
+	clock func() time.Time
+	sleep func(context.Context, time.Duration) error
 }
 
 // Execute runs the command line it was started with and returns the exit code.
@@ -47,6 +52,10 @@ func (a *app) run(args []string) int {
 
 	if err := root.Execute(); err != nil {
 		a.fail(err)
+		var exit *exitError
+		if errors.As(err, &exit) {
+			return exit.code
+		}
 		return 1
 	}
 
@@ -60,8 +69,8 @@ func (a *app) command() *cobra.Command {
 		Long: `airbox sends and reads WhatsApp and Instagram messages through the Airbox API.
 
 A test key sends to the simulator, so nothing reaches a real phone. Save one with
-airbox login, or set AIRBOX_API_KEY. Output is JSON when it goes to a pipe or a file,
-and with --json.
+airbox login, or set AIRBOX_API_KEY. A coding agent with no key runs airbox signup.
+Output is JSON when it goes to a pipe or a file, and with --json.
 
 Docs: https://airboxhq.dev/docs`,
 		Version:       a.version,
@@ -82,6 +91,9 @@ Docs: https://airboxhq.dev/docs`,
 		a.simulateCommand(),
 		a.webhooksCommand(),
 		a.docsCommand(),
+		a.signupCommand(),
+		a.claimCommand(),
+		a.workspaceCommand(),
 	)
 
 	return root
@@ -134,7 +146,7 @@ func (a *app) context(cmd *cobra.Command) context.Context {
 }
 
 func (a *app) json() bool {
-	return a.asJSON || !a.tty
+	return a.asJSON || (!a.tty && !a.plain)
 }
 
 func (a *app) print(value any) error {
