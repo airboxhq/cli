@@ -32,6 +32,12 @@ airbox claim person@example.com
 airbox workspaces current
 ```
 
+```bash
+airbox workspaces list
+airbox workspaces create "Shop staging"
+airbox keys create --workspace <id>
+```
+
 A coding agent with no key signs up by itself. `signup` gets a sandbox workspace in test mode and saves a test key in the project's `.env` as `AIRBOX_API_KEY`, adding `.env` to `.gitignore`. The claim token and the identity assertion stay in `~/.config/airbox/agents.json`, outside the project, and no key or token is printed. `--name` is who you are, shown to the person.
 
 `claim` starts the claim with the person's email, prints the link and the code, and waits for the person to type it: write both in your reply, and run it in the background. The sandbox then becomes a workspace in the person's account and the key in `.env` keeps working. It keeps only the claim's assertion. Run it with no email to show the same link and code again after an interruption. It never asks for input, and its exit code says what to do next:
@@ -43,6 +49,10 @@ A coding agent with no key signs up by itself. `signup` gets a sandbox workspace
 | 4 | The sandbox ran out: run `airbox signup` again. |
 | 5 | Too many tries: wait a minute. |
 | 1 | Anything else, as the message says. |
+
+After the claim the agent's sign-in works across the person's account, in test mode only. `workspaces list` shows every workspace and what each needs to go live, `workspaces create` makes one, and `keys create` saves a test key for one in `.env` without printing it. `--workspace <id>` names the workspace on any command. Without an agent's sign-in, make keys and workspaces in the customer area.
+
+`signup` and `keys create` also write `AIRBOX_BASE_URL` into `.env` when the API is not the default one, so a key for a local or staging server carries its address.
 
 `workspaces current` shows the workspace the key works in, test or live, and the steps left to go live with their pages. It reads the key from `.env` too. The whole flow by hand is in [auth.md](https://airboxhq.dev/auth.md).
 

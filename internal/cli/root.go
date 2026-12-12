@@ -22,13 +22,14 @@ import (
 const DefaultSiteURL = "https://airboxhq.dev"
 
 type app struct {
-	version string
-	apiKey  string
-	asJSON  bool
-	stdin   io.Reader
-	stdout  io.Writer
-	stderr  io.Writer
-	tty     bool
+	version   string
+	apiKey    string
+	workspace string
+	asJSON    bool
+	stdin     io.Reader
+	stdout    io.Writer
+	stderr    io.Writer
+	tty       bool
 	// plain keeps a command's lines plain to a pipe too, JSON only with --json.
 	plain bool
 	// clock and sleep stand in for time in tests.
@@ -79,6 +80,7 @@ Docs: https://airboxhq.dev/docs`,
 	}
 	root.PersistentFlags().StringVar(&a.apiKey, "api-key", "", "API key, instead of AIRBOX_API_KEY or the saved one")
 	root.PersistentFlags().BoolVar(&a.asJSON, "json", false, "print JSON, also in a terminal")
+	root.PersistentFlags().StringVar(&a.workspace, "workspace", "", "the workspace an agent's account works in, by id")
 
 	root.AddCommand(
 		a.loginCommand(),
@@ -94,6 +96,7 @@ Docs: https://airboxhq.dev/docs`,
 		a.signupCommand(),
 		a.claimCommand(),
 		a.workspacesCommand(),
+		a.keysCommand(),
 	)
 
 	return root
@@ -120,19 +123,23 @@ func (a *app) client() (*airbox.Client, error) {
 	return airbox.NewClient(key, airbox.WithHTTPClient(a.http())), nil
 }
 
-// http names the CLI in the user agent, before the SDK's own name.
+// http names the CLI in the user agent, before the SDK's own name, and sends --workspace as the Workspace header.
 func (a *app) http() *http.Client {
-	return &http.Client{Timeout: 60 * time.Second, Transport: userAgent{next: http.DefaultTransport, product: "airbox-cli/" + a.version}}
+	return &http.Client{Timeout: 60 * time.Second, Transport: userAgent{next: http.DefaultTransport, product: "airbox-cli/" + a.version, workspace: a.workspace}}
 }
 
 type userAgent struct {
-	next    http.RoundTripper
-	product string
+	next      http.RoundTripper
+	product   string
+	workspace string
 }
 
 func (u userAgent) RoundTrip(request *http.Request) (*http.Response, error) {
 	request = request.Clone(request.Context())
 	request.Header.Set("User-Agent", strings.TrimSpace(u.product+" "+request.Header.Get("User-Agent")))
+	if u.workspace != "" {
+		request.Header.Set("Workspace", u.workspace)
+	}
 
 	return u.next.RoundTrip(request)
 }

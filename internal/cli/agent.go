@@ -24,6 +24,7 @@ const (
 	jwtBearerGrant = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 	claimGrant     = "urn:workos:agent-auth:grant-type:claim"
 	keyVariable    = "AIRBOX_API_KEY"
+	baseVariable   = "AIRBOX_BASE_URL"
 	// goLive names the command that shows the workspace and what is left to go live, in its one place.
 	goLive = "workspaces current"
 )
@@ -172,10 +173,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 			if err != nil {
 				return err
 			}
-			if err := writeEnvValue(envPath, keyVariable, key); err != nil {
-				return err
-			}
-			if err := ignoreFile(envPath); err != nil {
+			if err := saveKey(envPath, key, base); err != nil {
 				return err
 			}
 
@@ -288,97 +286,6 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 		},
 	}
 	command.Flags().StringVar(&env, "env", ".env", "the project's .env file")
-
-	return command
-}
-
-// workspacesCommand groups what a key or an agent's account knows of its workspaces.
-func (a *app) workspacesCommand() *cobra.Command {
-	group := &cobra.Command{
-		Use:   "workspaces",
-		Short: "Your workspaces",
-		Args:  cobra.NoArgs,
-	}
-	group.AddCommand(a.currentWorkspaceCommand())
-
-	return group
-}
-
-func (a *app) currentWorkspaceCommand() *cobra.Command {
-	var env string
-
-	command := &cobra.Command{
-		Use:   "current",
-		Short: "The workspace this key works in, and what is left to go live",
-		Long: `Shows the workspace this key works in and whether the key is a test or a live one,
-then the steps left before real messages go, each with the page where the person
-does it. With nothing left it shows only the workspace.
-
-The key comes from --api-key, AIRBOX_API_KEY, the project's .env or airbox login.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx := a.context(cmd)
-			key := a.key()
-			if a.apiKey == "" && os.Getenv(keyVariable) == "" {
-				if _, envPath, err := projectOf(env); err == nil {
-					if fromEnv, _ := readEnvValue(envPath, keyVariable); fromEnv != "" {
-						key = fromEnv
-					}
-				}
-			}
-			if key == "" {
-				return errors.New("no API key: run airbox signup, airbox login, or set AIRBOX_API_KEY")
-			}
-
-			var account struct {
-				Workspace struct {
-					ID   string `json:"id"`
-					Name string `json:"name"`
-				} `json:"workspace"`
-				ToGoLive []struct {
-					Step        string  `json:"step"`
-					Done        bool    `json:"done"`
-					Description string  `json:"description"`
-					URL         *string `json:"url"`
-				} `json:"to_go_live"`
-			}
-			raw, err := a.call(ctx, http.MethodGet, baseURL()+"/account", key, nil, &account)
-			if err != nil {
-				return err
-			}
-			if a.json() {
-				_, err := a.stdout.Write(append(bytes.TrimSpace(raw), '\n'))
-				return err
-			}
-
-			fmt.Fprintf(a.stdout, "Workspace: %s (%s), %s key\n", account.Workspace.Name, account.Workspace.ID, orDash(mode(key)))
-			left := 0
-			for _, step := range account.ToGoLive {
-				if !step.Done {
-					left++
-				}
-			}
-			if left == 0 {
-				return nil
-			}
-			fmt.Fprintln(a.stdout, "To go live:")
-			number := 0
-			for _, step := range account.ToGoLive {
-				if step.Done {
-					continue
-				}
-				number++
-				line := fmt.Sprintf("  %d. %s", number, step.Description)
-				if step.URL != nil && *step.URL != "" {
-					line += ": " + *step.URL
-				}
-				fmt.Fprintln(a.stdout, line)
-			}
-
-			return nil
-		},
-	}
-	command.Flags().StringVar(&env, "env", ".env", "the project's .env file, read when no other key is set")
 
 	return command
 }
@@ -613,6 +520,11 @@ func (a *app) newKey(ctx context.Context, base, accessToken, name string) (strin
 
 // call sends to the API with a key or a token, and turns a refusal into the SDK's error, as the other commands get.
 func (a *app) call(ctx context.Context, method, address, bearer string, body any, into any) ([]byte, error) {
+	return a.callWith(ctx, method, address, bearer, body, into, "")
+}
+
+// callWith is call with an Idempotency-Key, so a retried POST does its work once.
+func (a *app) callWith(ctx context.Context, method, address, bearer string, body any, into any, idempotency string) ([]byte, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -629,6 +541,9 @@ func (a *app) call(ctx context.Context, method, address, bearer string, body any
 	request.Header.Set("Accept", "application/json")
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if idempotency != "" {
+		request.Header.Set("Idempotency-Key", idempotency)
 	}
 
 	raw, err := a.send(request, into)
@@ -708,7 +623,7 @@ func (a *app) send(request *http.Request, into any) ([]byte, error) {
 }
 
 func baseURL() string {
-	if base := os.Getenv("AIRBOX_BASE_URL"); base != "" {
+	if base := os.Getenv(baseVariable); base != "" {
 		return strings.TrimRight(base, "/")
 	}
 
@@ -908,6 +823,21 @@ func writeEnvValue(path, name, value string) error {
 	}
 
 	return os.WriteFile(path, []byte(strings.Join(kept, newline)+newline), mode)
+}
+
+// saveKey writes a test key into the project's .env, with the API's address when it is not the default one, so a key
+// for a local or staging server always carries its server, and keeps .env out of git.
+func saveKey(envPath, key, base string) error {
+	if err := writeEnvValue(envPath, keyVariable, key); err != nil {
+		return err
+	}
+	if base != airbox.DefaultBaseURL {
+		if err := writeEnvValue(envPath, baseVariable, base); err != nil {
+			return err
+		}
+	}
+
+	return ignoreFile(envPath)
 }
 
 // ignoreFile adds a file to the .gitignore beside it, unless a pattern there already covers it.

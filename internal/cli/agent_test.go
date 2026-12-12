@@ -33,6 +33,11 @@ type agentAPI struct {
 	claimReply func(w http.ResponseWriter)
 	account    string
 	calls      []string
+	workspaces string
+	bearers    []string
+	headers    []http.Header
+	created    map[string]any
+	keyRefusal string
 }
 
 func newAgentAPI(t *testing.T) *agentAPI {
@@ -102,8 +107,24 @@ func (api *agentAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = io.WriteString(w, `{"registration_id":"0199c5e2-6a29-7b40-8e0d-2f1c3acffb3c","claim_attempt_id":"a1","status":"initiated","expires_at":"2026-12-12T12:10:00Z","claim_attempt":{"user_code":"482915","expires_in":600,"verification_uri":"`+url+`/area/agent/claim/abc123","interval":5}}`)
+	case "GET /v1/workspaces":
+		api.bearers = append(api.bearers, r.Header.Get("Authorization"))
+		api.headers = append(api.headers, r.Header.Clone())
+		_, _ = io.WriteString(w, api.workspaces)
+	case "POST /v1/workspaces":
+		api.bearers = append(api.bearers, r.Header.Get("Authorization"))
+		api.headers = append(api.headers, r.Header.Clone())
+		_ = json.NewDecoder(r.Body).Decode(&api.created)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"w2","name":"Shop staging","live":false,"to_go_live":[]}`)
 	case "POST /v1/keys":
 		api.keyTokens = append(api.keyTokens, r.Header.Get("Authorization"))
+		api.headers = append(api.headers, r.Header.Clone())
+		if api.keyRefusal != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":{"code":"`+api.keyRefusal+`","message":"Name the workspace in the Workspace header: your account runs 2."}}`)
+			return
+		}
 		key := api.keys[0]
 		api.keys = api.keys[1:]
 		w.WriteHeader(http.StatusCreated)
@@ -195,7 +216,7 @@ func TestSignupFindsTheEndpointsFromTheAPIAndPutsOnlyTheKeyInTheProject(t *testi
 	if len(api.keyTokens) != 1 || api.keyTokens[0] != "Bearer token-before" {
 		t.Errorf("made keys with %v", api.keyTokens)
 	}
-	if read(t, env) != "AIRBOX_API_KEY=abx_test_first\n" {
+	if read(t, env) != "AIRBOX_API_KEY=abx_test_first\nAIRBOX_BASE_URL="+api.server.URL+"/v1\n" {
 		t.Errorf(".env is %q", read(t, env))
 	}
 	if read(t, filepath.Join(project, ".gitignore")) != ".env\n" {
@@ -245,7 +266,7 @@ func TestSignupLeavesAKeyInEnvAloneUnlessForced(t *testing.T) {
 
 	got = agentRun(t, api, config, false, nil, "signup", "--env", env, "--force")
 
-	if got.code != 0 || read(t, env) != "APP_NAME=shop\nAIRBOX_API_KEY=abx_test_first\n" {
+	if got.code != 0 || read(t, env) != "APP_NAME=shop\nAIRBOX_API_KEY=abx_test_first\nAIRBOX_BASE_URL="+api.server.URL+"/v1\n" {
 		t.Fatalf("got %+v, .env %q", got, read(t, env))
 	}
 	if info, _ := os.Stat(env); runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 {
@@ -308,7 +329,7 @@ func TestClaimPrintsTheLinkAndCodeWaitsThroughPendingAndSlowDownAndKeepsTheKey(t
 	if len(api.keyTokens) != 1 {
 		t.Errorf("made keys with %v", api.keyTokens)
 	}
-	if read(t, filepath.Join(project, ".env")) != "AIRBOX_API_KEY=abx_test_first\n" {
+	if read(t, filepath.Join(project, ".env")) != "AIRBOX_API_KEY=abx_test_first\nAIRBOX_BASE_URL="+api.server.URL+"/v1\n" {
 		t.Errorf(".env is %q", read(t, filepath.Join(project, ".env")))
 	}
 	state := savedAgent(t, config, project)
@@ -422,11 +443,11 @@ func TestWorkspaceShowsTheStepsLeftToGoLiveOrOnlyTheWorkspace(t *testing.T) {
 	project := t.TempDir()
 	env := filepath.Join(project, ".env")
 	_ = os.WriteFile(env, []byte("AIRBOX_API_KEY=abx_test_saved\n"), 0o600)
-	api.account = `{"workspace":{"id":"w1","name":"Shop"},"sandbox_until":null,"live":false,"to_go_live":[{"step":"channel","done":true,"description":"Connect a WhatsApp number or an Instagram account","url":"https://area/workspaces/w1/channels"},{"step":"payment","done":false,"description":"Pay the month of every connected channel","url":"https://area/billing"},{"step":"live_key","done":false,"description":"Make a live key","url":null}]}`
+	api.account = `{"workspace":{"id":"w1","name":"Shop"},"sandbox_until":"2026-12-15T12:00:00Z","live":false,"to_go_live":[{"step":"claim","done":false,"by":"agent","description":"The person you work for claims this sandbox.","endpoint":"https://area/agent/identity/claim"},{"step":"channel","done":true,"by":"person","description":"Connect a WhatsApp number or an Instagram account","url":"https://area/workspaces/w1/channels"},{"step":"payment","done":false,"by":"person","description":"Pay the month of every connected channel","url":"https://area/billing"},{"step":"live_key","done":false,"by":"person","description":"Make a live key","url":null}]}`
 
 	got := agentRun(t, api, t.TempDir(), true, nil, "workspaces", "current", "--env", env)
 
-	want := "Workspace: Shop (w1), test key\nTo go live:\n  1. Pay the month of every connected channel: https://area/billing\n  2. Make a live key\n"
+	want := "Workspace: Shop (w1), test key\nTo go live:\n  1. Have the person claim the sandbox: run airbox claim <email>\n  2. Pay the month of every connected channel: https://area/billing\n  3. Make a live key\n"
 	if got.code != 0 || got.stdout != want {
 		t.Fatalf("got %+v", got)
 	}
