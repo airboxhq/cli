@@ -38,6 +38,8 @@ type agentAPI struct {
 	headers    []http.Header
 	created    map[string]any
 	keyRefusal string
+	// listen answers /v1/webhooks/listen, for airbox webhooks listen with the agent's sign-in.
+	listen http.HandlerFunc
 }
 
 func newAgentAPI(t *testing.T) *agentAPI {
@@ -130,6 +132,11 @@ func (api *agentAPI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"id":"k1","name":"Claude Code, shop-backend","mode":"test","key":"`+key+`","created_at":"2026-12-12T12:00:00Z"}`)
 	default:
+		if api.listen != nil && strings.HasPrefix(r.URL.Path, "/v1/webhooks/listen") {
+			api.headers = append(api.headers, r.Header.Clone())
+			api.listen(w, r)
+			return
+		}
 		api.t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusNotFound)
 	}

@@ -83,10 +83,11 @@ airbox channels list
 
 ```bash
 airbox simulate --from +77011234567 --text "Hello! Is my order ready?"
+airbox webhooks listen --forward-to http://localhost:3000/webhooks/airbox
 AIRBOX_WEBHOOK_SECRET=whsec_... airbox webhooks trigger http://localhost:3000/webhooks/airbox
 ```
 
-`simulate` writes to your workspace as a customer, with a test key. `webhooks trigger` sends a signed sample event to your receiver, so you can check its signature code.
+`simulate` writes to your workspace as a customer, with a test key. `webhooks listen` forwards the workspace's test events to your receiver as Airbox sent them, body and signature headers byte for byte, so nothing has to be public. It saves the listen secret, the same every session, as `AIRBOX_WEBHOOK_SECRET` in `.env`, and stops with exit code 6 when the file holds another one, unless you pass `--force`. It runs until Ctrl-C and prints one line per event, such as `message.received msg_01J… → 200 in 34 ms`, so an agent runs it in the background. `webhooks trigger` sends a signed sample event to your receiver, so you can check its signature code.
 
 ## Docs
 
@@ -99,7 +100,7 @@ No key needed.
 
 ## Output
 
-In a terminal, lists print as tables and errors as text with the API's code and request id. Through a pipe or into a file, and with `--json`, everything is JSON: the API's own objects on stdout, `{"error": {...}}` on stderr, exit code 1 on failure. `signup` and `claim` print plain lines to a pipe too, so an agent can pass on the link and the code, and JSON with `--json`.
+In a terminal, lists print as tables and errors as text with the API's code and request id. Through a pipe or into a file, and with `--json`, everything is JSON: the API's own objects on stdout, `{"error": {...}}` on stderr, exit code 1 on failure. `signup` and `claim` print plain lines to a pipe too, so an agent can pass on the link and the code, and JSON with `--json`. So does `webhooks listen`, one JSON object per line with `--json`.
 
 ## License
 

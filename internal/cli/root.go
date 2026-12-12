@@ -21,6 +21,9 @@ import (
 // DefaultSiteURL is where the docs live. AIRBOX_SITE_URL points the docs commands elsewhere.
 const DefaultSiteURL = "https://airboxhq.dev"
 
+// noKey is what a command that needs a key says without one.
+var noKey = errors.New("no API key: run airbox login, or set AIRBOX_API_KEY. A test key comes with sign-up: https://airboxhq.dev/docs/quickstart")
+
 type app struct {
 	version   string
 	apiKey    string
@@ -45,13 +48,18 @@ func Execute(version string) int {
 }
 
 func (a *app) run(args []string) int {
+	return a.runContext(context.Background(), args)
+}
+
+// runContext is run until ctx ends, as a long command does when it is stopped.
+func (a *app) runContext(ctx context.Context, args []string) int {
 	root := a.command()
 	root.SetArgs(args)
 	root.SetIn(a.stdin)
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)
 
-	if err := root.Execute(); err != nil {
+	if err := root.ExecuteContext(ctx); err != nil {
 		a.fail(err)
 		var exit *exitError
 		if errors.As(err, &exit) {
@@ -117,7 +125,7 @@ func (a *app) key() string {
 func (a *app) client() (*airbox.Client, error) {
 	key := a.key()
 	if key == "" {
-		return nil, errors.New("no API key: run airbox login, or set AIRBOX_API_KEY. A test key comes with sign-up: https://airboxhq.dev/docs/quickstart")
+		return nil, noKey
 	}
 
 	return airbox.NewClient(key, airbox.WithHTTPClient(a.http())), nil
