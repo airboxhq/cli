@@ -205,9 +205,9 @@ func (a *app) claimCommand() *cobra.Command {
 		Short: "Have the person claim this agent into their account",
 		Long: `Starts the claim with the person's email and prints the link and the code. Write
 the link, the code and the email in your reply to the person, the email in bold:
-the link works only for that address. They open it, sign up or sign in with that
-email and no other, and type the code. airbox claim waits for them, so run it in
-the background.
+the link works only for that address. They open it and sign up or sign in with
+that email and no other. If they sign up, they confirm the email first. Then they
+type the code. airbox claim waits for them, so run it in the background.
 
 The sandbox becomes a workspace in the person's account and the key in .env keeps
 working. airbox claim keeps only the identity assertion the claim gave and forgets
@@ -454,7 +454,7 @@ func (a *app) showClaim(attempt *claimAttempt) error {
 	}
 	fmt.Fprintf(a.stdout, "Claim link: %s\n", attempt.VerificationURI)
 	fmt.Fprintf(a.stdout, "Code: %s\n", attempt.UserCode)
-	fmt.Fprintf(a.stdout, "Write the link, the code and the email in your reply to the person, with the email in bold. They sign up or sign in as %s, no other address: the link works only for that one. Then they type the code. Waiting until %s.\n", attempt.Email, attempt.ExpiresAt)
+	fmt.Fprintf(a.stdout, "Write the link, the code and the email in your reply to the person, with the email in bold. They sign up or sign in as %s, no other address: the link works only for that one. If they sign up, they confirm the email first. Then they type the code. Waiting until %s.\n", attempt.Email, attempt.ExpiresAt)
 
 	return nil
 }
