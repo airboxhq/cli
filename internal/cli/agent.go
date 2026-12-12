@@ -25,7 +25,7 @@ const (
 	claimGrant     = "urn:workos:agent-auth:grant-type:claim"
 	keyVariable    = "AIRBOX_API_KEY"
 	// goLive names the command that shows the workspace and what is left to go live, in its one place.
-	goLive = "workspace"
+	goLive = "workspaces current"
 )
 
 // The exit codes of airbox claim beside 0 and 1, so an agent that ran it in the background knows what to do next.
@@ -200,13 +200,14 @@ func (a *app) claimCommand() *cobra.Command {
 
 	command := &cobra.Command{
 		Use:   "claim [email]",
-		Short: "Have the person claim this agent, then save a new key in .env",
+		Short: "Have the person claim this agent into their account",
 		Long: `Starts the claim with the person's email and prints the link and the code. Write
 both in your reply to the person: they open the link, sign up or sign in as that
 email and type the code. airbox claim waits for them, so run it in the background.
 
-Then it saves a new test key in .env, keeps only the identity assertion the claim
-gave and forgets the claim token.
+The sandbox becomes a workspace in the person's account and the key in .env keeps
+working. airbox claim keeps only the identity assertion the claim gave and forgets
+the claim token.
 
 Run it with no email to print the same link and code again and go on waiting, after
 an interruption. It never asks for input.
@@ -266,7 +267,7 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 				return err
 			}
 
-			// The claim pays out once: keep its assertion before anything else can fail.
+			// The claim pays out once: keep its assertion. The key in .env keeps working.
 			state.Assertion = token.IdentityAssertion
 			state.AssertionExpires = token.AssertionExpires
 			state.ClaimToken = ""
@@ -277,18 +278,10 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 				return err
 			}
 
-			key, err := a.newKey(ctx, state.BaseURL, token.AccessToken, state.Name)
-			if err != nil {
-				return err
-			}
-			if err := writeEnvValue(envPath, keyVariable, key); err != nil {
-				return err
-			}
-
 			if a.asJSON {
 				return a.print(map[string]string{"status": "claimed", "env": envPath, "variable": keyVariable})
 			}
-			fmt.Fprintf(a.stdout, "Claimed. Saved a new test key to %s as %s.\n", envPath, keyVariable)
+			fmt.Fprintf(a.stdout, "Claimed. The sandbox is a workspace in the person's account now, and the key in %s keeps working.\n", envPath)
 			fmt.Fprintf(a.stdout, "Run airbox %s for what is left to go live.\n", goLive)
 
 			return nil
@@ -299,11 +292,23 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 	return command
 }
 
-func (a *app) workspaceCommand() *cobra.Command {
+// workspacesCommand groups what a key or an agent's account knows of its workspaces.
+func (a *app) workspacesCommand() *cobra.Command {
+	group := &cobra.Command{
+		Use:   "workspaces",
+		Short: "Your workspaces",
+		Args:  cobra.NoArgs,
+	}
+	group.AddCommand(a.currentWorkspaceCommand())
+
+	return group
+}
+
+func (a *app) currentWorkspaceCommand() *cobra.Command {
 	var env string
 
 	command := &cobra.Command{
-		Use:   goLive,
+		Use:   "current",
 		Short: "The workspace this key works in, and what is left to go live",
 		Long: `Shows the workspace this key works in and whether the key is a test or a live one,
 then the steps left before real messages go, each with the page where the person

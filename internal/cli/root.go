@@ -93,7 +93,7 @@ Docs: https://airboxhq.dev/docs`,
 		a.docsCommand(),
 		a.signupCommand(),
 		a.claimCommand(),
-		a.workspaceCommand(),
+		a.workspacesCommand(),
 	)
 
 	return root

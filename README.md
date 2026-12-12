@@ -29,12 +29,12 @@ Paste your API key. It is checked with the API, then saved in `~/.config/airbox/
 ```bash
 airbox signup --name "Claude Code, shop-backend"
 airbox claim person@example.com
-airbox workspace
+airbox workspaces current
 ```
 
 A coding agent with no key signs up by itself. `signup` gets a sandbox workspace in test mode and saves a test key in the project's `.env` as `AIRBOX_API_KEY`, adding `.env` to `.gitignore`. The claim token and the identity assertion stay in `~/.config/airbox/agents.json`, outside the project, and no key or token is printed. `--name` is who you are, shown to the person.
 
-`claim` starts the claim with the person's email, prints the link and the code, and waits for the person to type it: write both in your reply, and run it in the background. Then it saves a new key in `.env` and keeps only the claim's assertion. Run it with no email to show the same link and code again after an interruption. It never asks for input, and its exit code says what to do next:
+`claim` starts the claim with the person's email, prints the link and the code, and waits for the person to type it: write both in your reply, and run it in the background. The sandbox then becomes a workspace in the person's account and the key in `.env` keeps working. It keeps only the claim's assertion. Run it with no email to show the same link and code again after an interruption. It never asks for input, and its exit code says what to do next:
 
 | Code | What to do |
 | --- | --- |
@@ -44,7 +44,7 @@ A coding agent with no key signs up by itself. `signup` gets a sandbox workspace
 | 5 | Too many tries: wait a minute. |
 | 1 | Anything else, as the message says. |
 
-`workspace` shows the workspace the key works in, test or live, and the steps left to go live with their pages. It reads the key from `.env` too. The whole flow by hand is in [auth.md](https://airboxhq.dev/auth.md).
+`workspaces current` shows the workspace the key works in, test or live, and the steps left to go live with their pages. It reads the key from `.env` too. The whole flow by hand is in [auth.md](https://airboxhq.dev/auth.md).
 
 ## Send
 

@@ -287,7 +287,7 @@ func TestEnvAndGitignoreKeepTheirLinesAndLineEndings(t *testing.T) {
 	}
 }
 
-func TestClaimPrintsTheLinkAndCodeThenWaitsThroughPendingAndSlowDown(t *testing.T) {
+func TestClaimPrintsTheLinkAndCodeWaitsThroughPendingAndSlowDownAndKeepsTheKey(t *testing.T) {
 	api := newAgentAPI(t)
 	config, project := signedUp(t, api)
 	api.polls = []func(http.ResponseWriter){refuse(400, "authorization_pending"), refuse(400, "slow_down"), refuse(400, "authorization_pending"), claimed}
@@ -296,7 +296,7 @@ func TestClaimPrintsTheLinkAndCodeThenWaitsThroughPendingAndSlowDown(t *testing.
 	got := agentRun(t, api, config, false, &waits, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env"))
 
 	want := "Claim link: " + api.server.URL + "/area/agent/claim/abc123\nCode: 482915\n"
-	if got.code != 0 || !strings.HasPrefix(got.stdout, want) || !strings.Contains(got.stdout, "Claimed. Saved a new test key") {
+	if got.code != 0 || !strings.HasPrefix(got.stdout, want) || !strings.Contains(got.stdout, "keeps working") {
 		t.Fatalf("got %+v", got)
 	}
 	if len(api.claims) != 1 || api.claims[0]["email"] != "person@shop.kz" || api.claims[0]["claim_token"] != "claim-secret" {
@@ -305,10 +305,10 @@ func TestClaimPrintsTheLinkAndCodeThenWaitsThroughPendingAndSlowDown(t *testing.
 	if strings.Join(durations(waits), " ") != "5s 5s 10s 10s" {
 		t.Errorf("waited %v", waits)
 	}
-	if len(api.keyTokens) != 2 || api.keyTokens[1] != "Bearer token-after" {
+	if len(api.keyTokens) != 1 {
 		t.Errorf("made keys with %v", api.keyTokens)
 	}
-	if read(t, filepath.Join(project, ".env")) != "AIRBOX_API_KEY=abx_test_second\n" {
+	if read(t, filepath.Join(project, ".env")) != "AIRBOX_API_KEY=abx_test_first\n" {
 		t.Errorf(".env is %q", read(t, filepath.Join(project, ".env")))
 	}
 	state := savedAgent(t, config, project)
@@ -424,20 +424,20 @@ func TestWorkspaceShowsTheStepsLeftToGoLiveOrOnlyTheWorkspace(t *testing.T) {
 	_ = os.WriteFile(env, []byte("AIRBOX_API_KEY=abx_test_saved\n"), 0o600)
 	api.account = `{"workspace":{"id":"w1","name":"Shop"},"sandbox_until":null,"live":false,"to_go_live":[{"step":"channel","done":true,"description":"Connect a WhatsApp number or an Instagram account","url":"https://area/workspaces/w1/channels"},{"step":"payment","done":false,"description":"Pay the month of every connected channel","url":"https://area/billing"},{"step":"live_key","done":false,"description":"Make a live key","url":null}]}`
 
-	got := agentRun(t, api, t.TempDir(), true, nil, goLive, "--env", env)
+	got := agentRun(t, api, t.TempDir(), true, nil, "workspaces", "current", "--env", env)
 
 	want := "Workspace: Shop (w1), test key\nTo go live:\n  1. Pay the month of every connected channel: https://area/billing\n  2. Make a live key\n"
 	if got.code != 0 || got.stdout != want {
 		t.Fatalf("got %+v", got)
 	}
 
-	piped := agentRun(t, api, t.TempDir(), false, nil, goLive, "--env", env)
+	piped := agentRun(t, api, t.TempDir(), false, nil, "workspaces", "current", "--env", env)
 	if piped.code != 0 || strings.TrimSpace(piped.stdout) != api.account {
 		t.Errorf("piped %+v", piped)
 	}
 
 	api.account = `{"workspace":{"id":"w1","name":"Shop"},"sandbox_until":null,"live":true,"to_go_live":[{"step":"live_key","done":true,"description":"Make a live key","url":null}]}`
-	if done := agentRun(t, api, t.TempDir(), true, nil, goLive, "--env", env); done.stdout != "Workspace: Shop (w1), test key\n" {
+	if done := agentRun(t, api, t.TempDir(), true, nil, "workspaces", "current", "--env", env); done.stdout != "Workspace: Shop (w1), test key\n" {
 		t.Errorf("all done %+v", done)
 	}
 }
