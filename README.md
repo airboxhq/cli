@@ -50,7 +50,7 @@ A coding agent with no key signs up by itself. `signup` gets a sandbox workspace
 | 5 | Too many tries: wait a minute. |
 | 1 | Anything else, as the message says. |
 
-After the claim the agent's sign-in works across the person's account, in test mode only. `workspaces list` shows every workspace and what each needs to go live, `workspaces create` makes one, and `keys create` saves a test key for one in `.env` without printing it. `--workspace <id>` names the workspace on any command. Without an agent's sign-in, make keys and workspaces in the customer area.
+After the claim the agent's sign-in works across the person's account, in test mode only. `workspaces list` shows every workspace and what each needs to go live, `workspaces create` makes one, and with `--idempotency-key` a retry returns the same one. `keys create` saves a test key for one in `.env` without printing it. `--workspace <id>` names the workspace on any command. Without an agent's sign-in, make keys and workspaces in the customer area.
 
 `signup` and `keys create` also write `AIRBOX_BASE_URL` into `.env` when the API is not the default one, so a key for a local or staging server carries its address.
 
