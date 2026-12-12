@@ -207,8 +207,9 @@ The sandbox becomes a workspace in the person's account and the key in .env keep
 working. airbox claim keeps only the identity assertion the claim gave and forgets
 the claim token.
 
-Run it with no email to print the same link and code again and go on waiting, after
-an interruption. It never asks for input.
+Run it with no email after an interruption: it prints the same link and code again
+and goes on waiting, or once the code ran out, still finishes the claim if the
+person typed the code in time. It never asks for input.
 
 Exit codes: 0 claimed, 3 the code ran out or was typed wrong too often (run it again
 for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tries
@@ -235,16 +236,37 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 			if len(args) == 1 {
 				email = strings.TrimSpace(args[0])
 			}
-			now := a.now()
 			attempt := state.Attempt
-			resume := attempt != nil && attempt.open(now) && (email == "" || strings.EqualFold(email, attempt.Email))
-			if !resume {
-				if email == "" {
-					return errors.New("pass the person's email: airbox claim <email>")
-				}
-				if attempt, err = a.startClaim(ctx, state, email); err != nil {
+			resume := attempt != nil && attempt.open(a.now()) && (email == "" || strings.EqualFold(email, attempt.Email))
+			if !resume && email == "" {
+				// The server pays out a claim the person confirmed even after its code ran out, so ask before giving up.
+				token, err := a.claimOnce(ctx, state)
+				if err != nil {
 					return err
 				}
+				if token != nil {
+					return a.claimed(project, envPath, state, token)
+				}
+				if attempt != nil {
+					state.Attempt = nil
+					_, _ = saveAgent(project, state)
+					return &exitError{exitCodeExpired, errors.New("the code ran out: run airbox claim <email> for a new one")}
+				}
+				return errors.New("pass the person's email: airbox claim <email>")
+			}
+			if !resume {
+				started, err := a.startClaim(ctx, state, email)
+				var refused *oauthError
+				if errors.As(err, &refused) && refused.code == "claimed_or_in_flight" {
+					// The person confirmed already: the claim pays out on this poll unless a run before took it.
+					if token, pollErr := a.claimOnce(ctx, state); pollErr == nil && token != nil {
+						return a.claimed(project, envPath, state, token)
+					}
+				}
+				if err != nil {
+					return claimRefusal(err)
+				}
+				attempt = started
 				state.Attempt = attempt
 				if _, err := saveAgent(project, state); err != nil {
 					return err
@@ -265,29 +287,57 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 				return err
 			}
 
-			// The claim pays out once: keep its assertion. The key in .env keeps working.
-			state.Assertion = token.IdentityAssertion
-			state.AssertionExpires = token.AssertionExpires
-			state.ClaimToken = ""
-			state.ClaimBy = ""
-			state.Attempt = nil
-			state.ClaimedAt = now.UTC().Format(time.RFC3339)
-			if _, err := saveAgent(project, state); err != nil {
-				return err
-			}
-
-			if a.asJSON {
-				return a.print(map[string]string{"status": "claimed", "env": envPath, "variable": keyVariable})
-			}
-			fmt.Fprintf(a.stdout, "Claimed. The sandbox is a workspace in the person's account now, and the key in %s keeps working.\n", envPath)
-			fmt.Fprintf(a.stdout, "Run airbox %s for what is left to go live.\n", goLive)
-
-			return nil
+			return a.claimed(project, envPath, state, token)
 		},
 	}
 	command.Flags().StringVar(&env, "env", ".env", "the project's .env file")
 
 	return command
+}
+
+// claimed keeps the assertion the claim paid out, once, and forgets the claim token. The key in .env keeps working.
+func (a *app) claimed(project, envPath string, state *agentState, token *claimToken) error {
+	state.Assertion = token.IdentityAssertion
+	state.AssertionExpires = token.AssertionExpires
+	state.ClaimToken = ""
+	state.ClaimBy = ""
+	state.Attempt = nil
+	state.ClaimedAt = a.now().UTC().Format(time.RFC3339)
+	if _, err := saveAgent(project, state); err != nil {
+		return err
+	}
+
+	if a.asJSON {
+		return a.print(map[string]string{"status": "claimed", "env": envPath, "variable": keyVariable})
+	}
+	fmt.Fprintf(a.stdout, "Claimed. The sandbox is a workspace in the person's account now, and the key in %s keeps working.\n", envPath)
+	fmt.Fprintf(a.stdout, "Run airbox %s for what is left to go live.\n", goLive)
+
+	return nil
+}
+
+// claimOnce asks for the claim's token once. It answers nil with no error when the person hasn't confirmed, the code
+// ran out or the claim paid out before.
+func (a *app) claimOnce(ctx context.Context, state *agentState) (*claimToken, error) {
+	if state.ClaimToken == "" {
+		return nil, nil
+	}
+	token, err := a.token(ctx, state.TokenEndpoint, url.Values{"grant_type": {claimGrant}, "claim_token": {state.ClaimToken}})
+	if err == nil {
+		if token.IdentityAssertion == "" {
+			return nil, errors.New("the claim answered without an identity assertion")
+		}
+		return token, nil
+	}
+	var refused *oauthError
+	if errors.As(err, &refused) && refused.status < 500 {
+		if refused.status == http.StatusTooManyRequests {
+			return nil, claimRefusal(err)
+		}
+		return nil, nil
+	}
+
+	return nil, err
 }
 
 // discover finds the sign-up endpoints from the API itself, as auth.md has an agent do: a call with no key names the
@@ -380,7 +430,7 @@ func (a *app) startClaim(ctx context.Context, state *agentState, email string) (
 		} `json:"claim_attempt"`
 	}
 	if err := a.postJSON(ctx, state.ClaimEndpoint, map[string]string{"claim_token": state.ClaimToken, "email": email}, &started); err != nil {
-		return nil, claimRefusal(err)
+		return nil, err
 	}
 
 	expires := started.ExpiresAt
@@ -410,18 +460,15 @@ type claimToken struct {
 }
 
 // pollClaim asks for the claim's token every interval, five seconds slower on each slow_down, until the person types
-// the code, the code runs out or the server refuses for good.
+// the code or the server refuses for good. Only the server says the code ran out: it pays out a claim the person
+// confirmed in time even when the poll comes after the code's last minute.
 func (a *app) pollClaim(ctx context.Context, state *agentState, attempt *claimAttempt) (*claimToken, error) {
 	interval := time.Duration(max(attempt.Interval, 1)) * time.Second
-	expires, _ := time.Parse(time.RFC3339, attempt.ExpiresAt)
 	failures := 0
 
 	for {
 		if err := a.wait(ctx, interval); err != nil {
 			return nil, err
-		}
-		if !expires.IsZero() && !a.now().Before(expires) {
-			return nil, &exitError{exitCodeExpired, errors.New("the code ran out: run airbox claim again for a new one")}
 		}
 
 		token, err := a.token(ctx, state.TokenEndpoint, url.Values{"grant_type": {claimGrant}, "claim_token": {state.ClaimToken}})

@@ -373,6 +373,92 @@ func TestClaimWithNoEmailShowsTheOpenAttemptAgainWithoutStartingANewOne(t *testi
 	}
 }
 
+// agentRunFrom runs the CLI with a clock that starts at start and moves on by each wait it asks for.
+func agentRunFrom(t *testing.T, api *agentAPI, config string, start time.Time, args ...string) result {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("AIRBOX_BASE_URL", api.server.URL+"/v1")
+	t.Setenv("AIRBOX_API_KEY", "")
+
+	clock := start
+	var stdout, stderr bytes.Buffer
+	a := &app{version: "1.2.3", stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, clock: func() time.Time { return clock }, sleep: func(_ context.Context, d time.Duration) error {
+		clock = clock.Add(d)
+		return nil
+	}}
+	code := a.run(args)
+
+	return result{stdout.String(), stderr.String(), code}
+}
+
+func TestClaimPollsPastTheCodesLastMinuteForAClaimThePersonConfirmedInTime(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	api.claimReply = func(w http.ResponseWriter) {
+		_, _ = io.WriteString(w, `{"expires_at":"2026-12-12T12:10:00Z","claim_attempt":{"user_code":"482915","expires_in":600,"verification_uri":"`+api.server.URL+`/area/agent/claim/abc123","interval":300}}`)
+	}
+	api.polls = []func(http.ResponseWriter){refuse(400, "authorization_pending"), claimed}
+
+	got := agentRunFrom(t, api, config, now, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env"))
+
+	if got.code != 0 || !strings.Contains(got.stdout, "Claimed.") || len(api.polls) != 0 || savedAgent(t, config, project).Assertion != "assertion-after" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestARerunWithNoEmailAfterTheCodeRanOutAsksTheServerBeforeGivingUp(t *testing.T) {
+	interrupted := func(t *testing.T) (*agentAPI, string, string) {
+		api := newAgentAPI(t)
+		config, project := signedUp(t, api)
+		api.polls = []func(http.ResponseWriter){refuse(400, "authorization_pending")}
+		ctx, cancel := context.WithCancel(context.Background())
+		if got := agentRunContext(t, api, config, ctx, cancel, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env")); got.code != 1 || savedAgent(t, config, project).Attempt == nil {
+			t.Fatalf("the interrupted claim got %+v", got)
+		}
+
+		return api, config, project
+	}
+
+	t.Run("confirmed at minute 9, back at minute 15", func(t *testing.T) {
+		api, config, project := interrupted(t)
+		api.polls = []func(http.ResponseWriter){claimed}
+
+		got := agentRunFrom(t, api, config, now.Add(15*time.Minute), "claim", "--env", filepath.Join(project, ".env"))
+
+		state := savedAgent(t, config, project)
+		if got.code != 0 || !strings.Contains(got.stdout, "Claimed.") || strings.Contains(got.stdout, "Code:") || len(api.claims) != 1 {
+			t.Fatalf("got %+v after %d claims", got, len(api.claims))
+		}
+		if state.Assertion != "assertion-after" || state.ClaimToken != "" || state.Attempt != nil || state.ClaimedAt != "2026-12-12T12:15:00Z" {
+			t.Errorf("kept %+v", state)
+		}
+	})
+
+	t.Run("never confirmed", func(t *testing.T) {
+		api, config, project := interrupted(t)
+		api.polls = []func(http.ResponseWriter){refuse(400, "expired_token")}
+
+		got := agentRunFrom(t, api, config, now.Add(15*time.Minute), "claim", "--env", filepath.Join(project, ".env"))
+
+		if got.code != exitCodeExpired || !strings.Contains(got.stderr, "airbox claim <email>") || len(api.claims) != 1 || savedAgent(t, config, project).Attempt != nil {
+			t.Fatalf("got %+v after %d claims", got, len(api.claims))
+		}
+	})
+}
+
+func TestANewClaimThatFindsThePersonConfirmedAlreadyPollsOnceAndKeepsTheClaim(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	api.claimReply = refuse(http.StatusBadRequest, "claimed_or_in_flight")
+	api.polls = []func(http.ResponseWriter){claimed}
+
+	got := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env"))
+
+	if got.code != 0 || !strings.Contains(got.stdout, "Claimed.") || savedAgent(t, config, project).Assertion != "assertion-after" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 // agentRunContext runs a claim that is interrupted after its first poll, as an agent's stopped shell would.
 func agentRunContext(t *testing.T, api *agentAPI, config string, ctx context.Context, cancel context.CancelFunc, args ...string) result {
 	t.Helper()
@@ -402,18 +488,20 @@ func agentRunContext(t *testing.T, api *agentAPI, config string, ctx context.Con
 func TestClaimEndsWithAnExitCodeForWhatToDoNext(t *testing.T) {
 	cases := map[string]struct {
 		reply func(http.ResponseWriter)
+		polls []func(http.ResponseWriter)
 		code  int
 		says  string
 	}{
-		"the sandbox ran out": {refuse(http.StatusGone, "claim_expired"), exitSandboxExpired, "run airbox signup again"},
-		"too many tries":      {refuse(http.StatusTooManyRequests, "rate_limited"), exitRateLimited, "wait a minute"},
-		"already claimed":     {refuse(http.StatusBadRequest, "claimed_or_in_flight"), 1, "already claimed"},
+		"the sandbox ran out": {refuse(http.StatusGone, "claim_expired"), nil, exitSandboxExpired, "run airbox signup again"},
+		"too many tries":      {refuse(http.StatusTooManyRequests, "rate_limited"), nil, exitRateLimited, "wait a minute"},
+		"already claimed":     {refuse(http.StatusBadRequest, "claimed_or_in_flight"), []func(http.ResponseWriter){refuse(http.StatusBadRequest, "invalid_grant")}, 1, "already claimed"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			api := newAgentAPI(t)
 			config, project := signedUp(t, api)
 			api.claimReply = c.reply
+			api.polls = c.polls
 
 			got := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env"))
 
@@ -433,6 +521,7 @@ func TestClaimWithNoSignUpOrNoEmailSaysWhatToRun(t *testing.T) {
 	}
 
 	config, project = signedUp(t, api)
+	api.polls = []func(http.ResponseWriter){refuse(http.StatusBadRequest, "invalid_grant")}
 	if got := agentRun(t, api, config, false, nil, "claim", "--env", filepath.Join(project, ".env")); got.code != 1 || !strings.Contains(got.stderr, "airbox claim <email>") {
 		t.Errorf("no email got %+v", got)
 	}
