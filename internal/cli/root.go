@@ -239,7 +239,7 @@ func inCLIWords(err error) error {
 		return &said
 	case "claim_expired":
 		said.Message = unclaimed
-		return &exitError{exitSandboxExpired, &said}
+		return &exitError{exitClaimExpired, &said}
 	}
 
 	return err

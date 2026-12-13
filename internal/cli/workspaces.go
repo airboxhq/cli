@@ -14,7 +14,7 @@ import (
 )
 
 // noAgent is what a command that only an agent's sign-in can run says without one. A person with an account makes
-// keys and workspaces in the customer area: airbox signup would make them a sandbox they don't want.
+// keys and workspaces in the customer area: airbox signup would make them a workspace they don't want.
 var noAgent = errors.New("this needs an agent's sign-in. A coding agent gets one with airbox signup and airbox claim. To make a key or a workspace yourself, use the customer area")
 
 // goLiveStep is one of the steps left before real messages go: the agent's to do with an endpoint, or the person's
@@ -40,7 +40,7 @@ const claimStep = "run airbox claim <email>"
 
 func (s goLiveStep) line() string {
 	if s.Step == "claim" {
-		return "Have the person claim the sandbox: " + claimStep
+		return "Have the person claim the workspace: " + claimStep
 	}
 	switch {
 	case s.URL != nil && *s.URL != "":

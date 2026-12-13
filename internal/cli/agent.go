@@ -31,10 +31,10 @@ const (
 
 // The exit codes of airbox claim beside 0 and 1, so an agent that ran it in the background knows what to do next.
 const (
-	exitCodeExpired    = 3
-	exitSandboxExpired = 4
-	exitRateLimited    = 5
-	exitKeyInFile      = 6
+	exitCodeExpired  = 3
+	exitClaimExpired = 4
+	exitRateLimited  = 5
+	exitKeyInFile    = 6
 )
 
 // exitError ends a command with its own exit code.
@@ -113,12 +113,12 @@ func (a *app) signupCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "signup",
 		Short: "Sign up as an agent and save a test key in the project's .env",
-		Long: `Signs up for a sandbox workspace in test mode, the way auth.md's user-claimed flow
+		Long: `Signs up for a workspace in test mode, the way auth.md's user-claimed flow
 does, and saves a test key in the project's .env as AIRBOX_API_KEY. .env goes into
 .gitignore. The claim token and the identity assertion stay in ~/.config/airbox,
 outside the project, and no key or token is printed.
 
-The sandbox lasts 72 hours. Run airbox claim with the person's email to keep it.
+It lasts 72 hours unless the person claims it: run airbox claim with their email.
 
 With a key in the file already it stops with exit code 6: name another file with
 --env, or pass --force to sign up again and replace the key.
@@ -189,7 +189,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 				return a.print(map[string]string{"registration_id": state.RegistrationID, "env": envPath, "variable": keyVariable, "mode": "test", "claim_by": state.ClaimBy})
 			}
 			fmt.Fprintf(a.stdout, "Signed up. Saved a test key to %s as %s.\n", envPath, keyVariable)
-			fmt.Fprintf(a.stdout, "The sandbox works on the simulator until %s. To keep it, ask the person for their email and run: airbox claim <email>\n", a.clockTime(state.ClaimBy))
+			fmt.Fprintf(a.stdout, "The workspace works on the simulator until %s unless the person claims it. Ask them for their email and run: airbox claim <email>\n", a.clockTime(state.ClaimBy))
 
 			return nil
 		},
@@ -214,7 +214,7 @@ bold, as the link works only for that address, and the code with the time it run
 out. They open the link, sign up or sign in with that email and no other, and type
 the code. airbox claim waits for them, so run it in the background.
 
-The sandbox becomes a workspace in the person's account and the key in .env keeps
+The workspace then moves into the person's account and the key in .env keeps
 working. airbox claim keeps only the identity assertion the claim gave and forgets
 the claim token.
 
@@ -226,8 +226,8 @@ person typed the code in time. It never asks for input.
 email given or the last one. The old link and code stop working.
 
 Exit codes: 0 claimed, 3 the code ran out or was typed wrong five times, as the
-message says (run airbox claim --new for a new code), 4 the sandbox ran out (run
-airbox signup again), 5 too many tries (wait a minute), 1 anything else.`,
+message says (run airbox claim --new for a new code), 4 nobody claimed the workspace
+in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything else.`,
 		Example: `  airbox claim person@example.com
   airbox claim --new`,
 		Args: cobra.MaximumNArgs(1),
@@ -340,7 +340,7 @@ func (a *app) claimed(project, envPath string, state *agentState, token *claimTo
 	if a.asJSON {
 		return a.print(map[string]string{"status": "claimed", "env": envPath, "variable": keyVariable})
 	}
-	fmt.Fprintf(a.stdout, "Claimed. The sandbox is a workspace in the person's account now, and the key in %s keeps working.\n", envPath)
+	fmt.Fprintf(a.stdout, "Claimed. The workspace is in the person's account now, and the key in %s keeps working.\n", envPath)
 	fmt.Fprintf(a.stdout, "Run airbox %s for what is left to go live.\n", goLive)
 
 	return nil
@@ -570,7 +570,7 @@ func claimRefusal(err error) error {
 	case refused.status == http.StatusTooManyRequests:
 		return &exitError{exitRateLimited, errors.New("too many claim tries: wait a minute and run airbox claim again")}
 	case refused.code == "claim_expired":
-		return &exitError{exitSandboxExpired, errors.New(unclaimed)}
+		return &exitError{exitClaimExpired, errors.New(unclaimed)}
 	case refused.code == "claimed_or_in_flight":
 		return fmt.Errorf("a person already claimed this agent: run airbox %s", goLive)
 	case refused.code == "invalid_claim_token":

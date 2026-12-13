@@ -514,7 +514,7 @@ func TestTimesPrintInTheComputersTimeZoneWithItsOffset(t *testing.T) {
 	claim := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", env)
 	again := agentRun(t, api, config, false, nil, "claim", "--env", env)
 
-	if !strings.Contains(signup.stdout, "on the simulator until 15 Dec 17:00 (+05:00).") {
+	if !strings.Contains(signup.stdout, "on the simulator until 15 Dec 17:00 (+05:00) unless the person claims it.") {
 		t.Errorf("signup said %q", signup.stdout)
 	}
 	if !strings.Contains(claim.stdout, "Waiting until 17:10 (+05:00).") {
@@ -577,7 +577,7 @@ func TestClaimEndsWithAnExitCodeForWhatToDoNext(t *testing.T) {
 		code  int
 		says  string
 	}{
-		"nobody claimed in time": {refuse(http.StatusGone, "claim_expired"), nil, exitSandboxExpired, "nobody claimed the workspace in time: run airbox signup again"},
+		"nobody claimed in time": {refuse(http.StatusGone, "claim_expired"), nil, exitClaimExpired, "nobody claimed the workspace in time: run airbox signup again"},
 		"the code ran out":       {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "expired")}, exitCodeExpired, "the code ran out: run airbox claim --new for a new one"},
 		"five wrong codes":       {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "locked")}, exitCodeExpired, "the code was typed wrong five times: run airbox claim --new for a new one"},
 		"an older server":        {nil, []func(http.ResponseWriter){refuse(http.StatusBadRequest, "expired_token")}, exitCodeExpired, "the code ran out or was typed wrong too often: run airbox claim --new"},
@@ -624,7 +624,7 @@ func TestWorkspaceShowsTheStepsLeftToGoLiveOrOnlyTheWorkspace(t *testing.T) {
 
 	got := agentRun(t, api, t.TempDir(), true, nil, "workspaces", "current", "--env", env)
 
-	want := "Workspace: Shop (w1), test key\nTo go live:\n  1. Have the person claim the sandbox: run airbox claim <email>\n  2. Pay the month of every connected channel: https://area/billing\n  3. Make a live key\n"
+	want := "Workspace: Shop (w1), test key\nTo go live:\n  1. Have the person claim the workspace: run airbox claim <email>\n  2. Pay the month of every connected channel: https://area/billing\n  3. Make a live key\n"
 	if got.code != 0 || got.stdout != want {
 		t.Fatalf("got %+v", got)
 	}

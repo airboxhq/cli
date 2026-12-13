@@ -18,7 +18,7 @@ func (api *agentAPI) last() http.Header {
 	return api.headers[len(api.headers)-1]
 }
 
-const twoWorkspaces = `{"data":[{"id":"w1","name":"Agent sandbox cffb3c","live":false,"to_go_live":[{"step":"claim","done":false,"by":"agent","description":"Claim","endpoint":"https://area/agent/identity/claim"},{"step":"channel","done":false,"by":"person","description":"Connect","url":"https://area/workspaces/w1/channels"}]},{"id":"w2","name":"Shop","live":true,"to_go_live":[{"step":"live_key","done":true,"by":"person","description":"Make a live key","url":null}]}],"has_more":false}`
+const twoWorkspaces = `{"data":[{"id":"w1","name":"Agent workspace cffb3c","live":false,"to_go_live":[{"step":"claim","done":false,"by":"agent","description":"Claim","endpoint":"https://area/agent/identity/claim"},{"step":"channel","done":false,"by":"person","description":"Connect","url":"https://area/workspaces/w1/channels"}]},{"id":"w2","name":"Shop","live":true,"to_go_live":[{"step":"live_key","done":true,"by":"person","description":"Make a live key","url":null}]}],"has_more":false}`
 
 func TestWorkspacesListUsesTheAgentSignInAndShowsTheClaimAsACommand(t *testing.T) {
 	api := newAgentAPI(t)
