@@ -61,7 +61,9 @@ type agentState struct {
 	Attempt          *claimAttempt `json:"claim_attempt,omitempty"`
 	// ClaimEmail is the email of the last claim started, for airbox claim --new to start the next one with.
 	ClaimEmail string `json:"claim_email,omitempty"`
-	ClaimedAt  string `json:"claimed_at,omitempty"`
+	// ClaimLang is the person's language the last claim started with, which the next one keeps.
+	ClaimLang string `json:"claim_lang,omitempty"`
+	ClaimedAt string `json:"claimed_at,omitempty"`
 }
 
 type claimAttempt struct {
@@ -205,6 +207,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 func (a *app) claimCommand() *cobra.Command {
 	var env string
 	var fresh bool
+	var lang string
 
 	command := &cobra.Command{
 		Use:   "claim [email]",
@@ -226,10 +229,14 @@ person typed the code in time. It never asks for input.
 --new ends the open claim and starts a fresh one with a new link and code, for the
 email given or the last one. The old link and code stop working.
 
+--lang sends the person's language, such as --lang ru, so the link and the pages
+come in it. A new claim keeps it.
+
 Exit codes: 0 claimed, 3 the code ran out or was typed wrong five times, as the
 message says (run airbox claim --new for a new code), 4 nobody claimed the workspace
 in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything else.`,
 		Example: `  airbox claim person@example.com
+  airbox claim person@example.com --lang ru
   airbox claim --new`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -282,7 +289,10 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 				return errors.New("pass the person's email: airbox claim <email>")
 			}
 			if !resume {
-				started, err := a.startClaim(ctx, state, email)
+				if lang == "" {
+					lang = state.ClaimLang
+				}
+				started, err := a.startClaim(ctx, state, email, lang)
 				var refused *oauthError
 				if errors.As(err, &refused) && refused.code == "claimed_or_in_flight" {
 					// The person confirmed already: the claim pays out on this poll unless a run before took it.
@@ -296,6 +306,7 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 				attempt = started
 				state.Attempt = attempt
 				state.ClaimEmail = email
+				state.ClaimLang = lang
 				if _, err := saveAgent(project, state); err != nil {
 					return err
 				}
@@ -319,6 +330,7 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 	}
 	command.Flags().StringVar(&env, "env", ".env", "the project's .env file")
 	command.Flags().BoolVar(&fresh, "new", false, "end the open claim and start a fresh one with a new link and code")
+	command.Flags().StringVar(&lang, "lang", "", "the person's language, such as ru, for the claim link and the pages")
 
 	return command
 }
@@ -331,6 +343,7 @@ func (a *app) claimed(project, envPath string, state *agentState, token *claimTo
 	state.ClaimBy = ""
 	state.Attempt = nil
 	state.ClaimEmail = ""
+	state.ClaimLang = ""
 	state.ClaimedAt = a.now().UTC().Format(time.RFC3339)
 	if _, err := saveAgent(project, state); err != nil {
 		return err
@@ -448,7 +461,7 @@ func serverMetadataURL(issuer string) (string, error) {
 	return parsed.String(), nil
 }
 
-func (a *app) startClaim(ctx context.Context, state *agentState, email string) (*claimAttempt, error) {
+func (a *app) startClaim(ctx context.Context, state *agentState, email, lang string) (*claimAttempt, error) {
 	if state.ClaimToken == "" {
 		return nil, errors.New("this project's sign-up has no claim token: run airbox signup again")
 	}
@@ -461,7 +474,11 @@ func (a *app) startClaim(ctx context.Context, state *agentState, email string) (
 			Interval        int    `json:"interval"`
 		} `json:"claim_attempt"`
 	}
-	if err := a.postJSON(ctx, state.ClaimEndpoint, map[string]string{"claim_token": state.ClaimToken, "email": email}, &started); err != nil {
+	body := map[string]string{"claim_token": state.ClaimToken, "email": email}
+	if lang = strings.TrimSpace(lang); lang != "" {
+		body["ui_locales"] = lang
+	}
+	if err := a.postJSON(ctx, state.ClaimEndpoint, body, &started); err != nil {
 		return nil, err
 	}
 

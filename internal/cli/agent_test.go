@@ -570,6 +570,35 @@ func TestClaimNewEndsTheOpenClaimAndStartsAFreshOneForTheLastEmail(t *testing.T)
 	}
 }
 
+func TestClaimSendsThePersonsLanguageOnlyWhenGivenAndANewClaimKeepsIt(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	env := filepath.Join(project, ".env")
+
+	for _, args := range [][]string{{"claim", "person@shop.kz"}, {"claim", "--new", "--lang", "ru"}} {
+		api.polls = []func(http.ResponseWriter){refuse(http.StatusBadRequest, "authorization_pending")}
+		ctx, cancel := context.WithCancel(context.Background())
+		if got := agentRunContext(t, api, config, ctx, cancel, append(args, "--env", env)...); got.code != 1 {
+			t.Fatalf("%v got %+v", args, got)
+		}
+	}
+	api.polls = []func(http.ResponseWriter){claimed}
+	got := agentRun(t, api, config, false, nil, "claim", "--new", "--env", env)
+
+	if got.code != 0 || len(api.claims) != 3 {
+		t.Fatalf("got %+v after claims %v", got, api.claims)
+	}
+	if _, sent := api.claims[0]["ui_locales"]; sent {
+		t.Errorf("a claim with no --lang sent %v", api.claims[0])
+	}
+	if api.claims[1]["ui_locales"] != "ru" || api.claims[2]["ui_locales"] != "ru" || api.claims[2]["email"] != "person@shop.kz" {
+		t.Errorf("--lang ru and the --new after it sent %v", api.claims[1:])
+	}
+	if state := savedAgent(t, config, project); state.ClaimLang != "" || state.ClaimedAt == "" {
+		t.Errorf("kept %+v", state)
+	}
+}
+
 func TestClaimEndsWithAnExitCodeForWhatToDoNext(t *testing.T) {
 	cases := map[string]struct {
 		reply func(http.ResponseWriter)
