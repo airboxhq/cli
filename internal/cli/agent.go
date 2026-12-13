@@ -266,8 +266,7 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 			if !resume && email == "" {
 				// The server pays out a claim the person confirmed even after its code ran out, so ask before giving up.
 				token, err := a.claimOnce(ctx, state)
-				var stopped *exitError
-				if attempt != nil && (token == nil && err == nil || errors.As(err, &stopped) && stopped.code == exitCodeExpired) {
+				if attempt != nil && (token == nil && err == nil || claimEnded(err)) {
 					state.Attempt = nil
 					_, _ = saveAgent(project, state)
 				}
@@ -308,8 +307,7 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 
 			token, err := a.pollClaim(ctx, state, attempt)
 			if err != nil {
-				var refused *exitError
-				if errors.As(err, &refused) && refused.code == exitCodeExpired {
+				if claimEnded(err) {
 					state.Attempt = nil
 					_, _ = saveAgent(project, state)
 				}
@@ -540,10 +538,13 @@ func (a *app) pollClaim(ctx context.Context, state *agentState, attempt *claimAt
 	}
 }
 
-// claimStopped says why the server stopped the claim, by the reason it gave, and how to get a new code.
+// claimStopped says why the server stopped the claim, by the reason it gave: a new code, or a new sign-up when nobody
+// claimed the workspace in time.
 func claimStopped(reason string) error {
 	why := "the code ran out or was typed wrong too often"
 	switch reason {
+	case "claim_expired":
+		return &exitError{exitClaimExpired, errors.New(unclaimed)}
 	case "expired":
 		why = "the code ran out"
 	case "locked":
@@ -551,6 +552,13 @@ func claimStopped(reason string) error {
 	}
 
 	return &exitError{exitCodeExpired, errors.New(why + ": run airbox claim --new for a new one")}
+}
+
+// claimEnded tells whether the claim can't go on: its code stopped, or nobody claimed the workspace in time.
+func claimEnded(err error) bool {
+	var stopped *exitError
+
+	return errors.As(err, &stopped) && (stopped.code == exitCodeExpired || stopped.code == exitClaimExpired)
 }
 
 func signupRefusal(err error) error {

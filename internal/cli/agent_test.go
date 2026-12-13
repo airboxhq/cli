@@ -600,6 +600,31 @@ func TestClaimEndsWithAnExitCodeForWhatToDoNext(t *testing.T) {
 	}
 }
 
+func TestAWorkspaceNobodyClaimedInTimeEndsTheClaimWithExitCode4WhileItWaitsAndOnARerun(t *testing.T) {
+	gone := refuseBecause(http.StatusBadRequest, "expired_token", "claim_expired")
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	env := filepath.Join(project, ".env")
+
+	api.polls = []func(http.ResponseWriter){refuse(http.StatusBadRequest, "authorization_pending"), gone}
+	waiting := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", env)
+	if waiting.code != exitClaimExpired || !strings.Contains(waiting.stderr, unclaimed) || strings.Contains(waiting.stderr, "--new") || savedAgent(t, config, project).Attempt != nil {
+		t.Fatalf("the waiting claim got %+v", waiting)
+	}
+
+	api.polls = []func(http.ResponseWriter){refuse(http.StatusBadRequest, "authorization_pending")}
+	ctx, cancel := context.WithCancel(context.Background())
+	if interrupted := agentRunContext(t, api, config, ctx, cancel, "claim", "person@shop.kz", "--env", env); interrupted.code != 1 {
+		t.Fatalf("the interrupted claim got %+v", interrupted)
+	}
+
+	api.polls = []func(http.ResponseWriter){gone}
+	rerun := agentRunFrom(t, api, config, now.Add(30*time.Minute), "claim", "--env", env)
+	if rerun.code != exitClaimExpired || !strings.Contains(rerun.stderr, unclaimed) || strings.Contains(rerun.stderr, "--new") || savedAgent(t, config, project).Attempt != nil {
+		t.Fatalf("the rerun got %+v", rerun)
+	}
+}
+
 func TestClaimWithNoSignUpOrNoEmailSaysWhatToRun(t *testing.T) {
 	api := newAgentAPI(t)
 	config, project := t.TempDir(), t.TempDir()
