@@ -114,7 +114,7 @@ func TestKeysCreateSaysWhenTheAccountNeedsAWorkspaceNamed(t *testing.T) {
 
 	got := agentRun(t, api, config, true, nil, "keys", "create", "--env", filepath.Join(project, ".env"), "--force")
 
-	if got.code != 1 || !strings.Contains(got.stderr, "Workspace header") || !strings.Contains(got.stderr, "code: workspace_required") {
+	if got.code != 1 || !strings.Contains(got.stderr, "Error: name a workspace with --workspace: airbox workspaces list shows their ids\n") || !strings.Contains(got.stderr, "code: workspace_required") {
 		t.Fatalf("got %+v", got)
 	}
 	if !strings.HasPrefix(read(t, filepath.Join(project, ".env")), "AIRBOX_API_KEY=abx_test_first\n") {

@@ -18,6 +18,9 @@ import (
 
 var now = time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
 
+// zone stands in for the computer's time zone, five hours ahead of UTC.
+var zone = time.FixedZone("", 5*60*60)
+
 // agentAPI stands in for the API and its authorization server, which lives under /area so discovery has to follow
 // RFC 8414 for an issuer with a path.
 type agentAPI struct {
@@ -169,7 +172,7 @@ func agentRun(t *testing.T, api *agentAPI, config string, tty bool, waits *[]tim
 	t.Setenv("AIRBOX_API_KEY", "")
 
 	var stdout, stderr bytes.Buffer
-	a := &app{version: "1.2.3", stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, tty: tty, clock: func() time.Time { return now }, sleep: func(_ context.Context, d time.Duration) error {
+	a := &app{version: "1.2.3", stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, tty: tty, clock: func() time.Time { return now }, zone: zone, sleep: func(_ context.Context, d time.Duration) error {
 		if waits != nil {
 			*waits = append(*waits, d)
 		}
@@ -397,7 +400,7 @@ func agentRunFrom(t *testing.T, api *agentAPI, config string, start time.Time, a
 
 	clock := start
 	var stdout, stderr bytes.Buffer
-	a := &app{version: "1.2.3", stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, clock: func() time.Time { return clock }, sleep: func(_ context.Context, d time.Duration) error {
+	a := &app{version: "1.2.3", stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, clock: func() time.Time { return clock }, zone: zone, sleep: func(_ context.Context, d time.Duration) error {
 		clock = clock.Add(d)
 		return nil
 	}}
@@ -481,7 +484,7 @@ func agentRunContext(t *testing.T, api *agentAPI, config string, ctx context.Con
 	t.Setenv("AIRBOX_BASE_URL", api.server.URL+"/v1")
 	var stdout, stderr bytes.Buffer
 	polled := 0
-	a := &app{stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, clock: func() time.Time { return now }, sleep: func(ctx context.Context, _ time.Duration) error {
+	a := &app{stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, clock: func() time.Time { return now }, zone: zone, sleep: func(ctx context.Context, _ time.Duration) error {
 		if polled++; polled > 1 {
 			cancel()
 		}
@@ -498,6 +501,27 @@ func agentRunContext(t *testing.T, api *agentAPI, config string, ctx context.Con
 	}
 
 	return result{stdout.String(), stderr.String(), code}
+}
+
+func TestTimesPrintInTheComputersTimeZoneWithItsOffset(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := t.TempDir(), t.TempDir()
+	env := filepath.Join(project, ".env")
+
+	signup := agentRun(t, api, config, false, nil, "signup", "--name", "Claude Code, shop-backend", "--env", env)
+	api.polls = []func(http.ResponseWriter){claimed}
+	claim := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", env)
+	again := agentRun(t, api, config, false, nil, "claim", "--env", env)
+
+	if !strings.Contains(signup.stdout, "on the simulator until 15 Dec 17:00 (+05:00).") {
+		t.Errorf("signup said %q", signup.stdout)
+	}
+	if !strings.Contains(claim.stdout, "Waiting until 17:10 (+05:00).") {
+		t.Errorf("claim said %q", claim.stdout)
+	}
+	if !strings.Contains(again.stdout, "Already claimed at 17:00 (+05:00).") {
+		t.Errorf("a second claim said %q", again.stdout)
+	}
 }
 
 func TestClaimNewEndsTheOpenClaimAndStartsAFreshOneForTheLastEmail(t *testing.T) {
@@ -536,12 +560,12 @@ func TestClaimEndsWithAnExitCodeForWhatToDoNext(t *testing.T) {
 		code  int
 		says  string
 	}{
-		"the sandbox ran out": {refuse(http.StatusGone, "claim_expired"), nil, exitSandboxExpired, "run airbox signup again"},
-		"the code ran out":    {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "expired")}, exitCodeExpired, "the code ran out: run airbox claim --new for a new one"},
-		"five wrong codes":    {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "locked")}, exitCodeExpired, "the code was typed wrong five times: run airbox claim --new for a new one"},
-		"an older server":     {nil, []func(http.ResponseWriter){refuse(http.StatusBadRequest, "expired_token")}, exitCodeExpired, "the code ran out or was typed wrong too often: run airbox claim --new"},
-		"too many tries":      {refuse(http.StatusTooManyRequests, "rate_limited"), nil, exitRateLimited, "wait a minute"},
-		"already claimed":     {refuse(http.StatusBadRequest, "claimed_or_in_flight"), []func(http.ResponseWriter){refuse(http.StatusBadRequest, "invalid_grant")}, 1, "already claimed"},
+		"nobody claimed in time": {refuse(http.StatusGone, "claim_expired"), nil, exitSandboxExpired, "nobody claimed the workspace in time: run airbox signup again"},
+		"the code ran out":       {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "expired")}, exitCodeExpired, "the code ran out: run airbox claim --new for a new one"},
+		"five wrong codes":       {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "locked")}, exitCodeExpired, "the code was typed wrong five times: run airbox claim --new for a new one"},
+		"an older server":        {nil, []func(http.ResponseWriter){refuse(http.StatusBadRequest, "expired_token")}, exitCodeExpired, "the code ran out or was typed wrong too often: run airbox claim --new"},
+		"too many tries":         {refuse(http.StatusTooManyRequests, "rate_limited"), nil, exitRateLimited, "wait a minute"},
+		"already claimed":        {refuse(http.StatusBadRequest, "claimed_or_in_flight"), []func(http.ResponseWriter){refuse(http.StatusBadRequest, "invalid_grant")}, 1, "already claimed"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

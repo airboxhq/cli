@@ -100,7 +100,7 @@ No key needed.
 
 ## Output
 
-In a terminal, lists print as tables and errors as text with the API's code and request id. Through a pipe or into a file, and with `--json`, everything is JSON: the API's own objects on stdout, `{"error": {...}}` on stderr, exit code 1 on failure. `signup` and `claim` print plain lines to a pipe too, so an agent can pass on the link and the code, and JSON with `--json`. So does `webhooks listen`, one JSON object per line with `--json`.
+In a terminal, lists print as tables and errors as text with the API's code and request id. Through a pipe or into a file, and with `--json`, everything is JSON: the API's own objects on stdout, `{"error": {...}}` on stderr, exit code 1 on failure. `signup` and `claim` print plain lines to a pipe too, so an agent can pass on the link and the code, and JSON with `--json`. So does `webhooks listen`, one JSON object per line with `--json`. Lines give times in the computer's time zone with its offset, such as `until 14:05 (+05:00)`, and the JSON in UTC. Errors say what to run next: `workspace_required` names `--workspace` and `airbox workspaces list`, and `claim_expired` exits 4, to run `airbox signup` again.
 
 ## License
 

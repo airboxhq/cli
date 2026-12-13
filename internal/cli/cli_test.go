@@ -344,3 +344,22 @@ func TestEveryCommandReadsTheKeyAndItsAddressFromTheFoldersEnvAfterTheFlagAndThe
 		}
 	}
 }
+
+func TestAWorkspaceNobodyClaimedInTimeSaysToSignUpAgainWithExitCode4(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"code":"claim_expired","message":"Nobody claimed this workspace in time. Sign up again."}}`)
+	}))
+	defer server.Close()
+	t.Setenv("AIRBOX_API_KEY", "abx_test_key")
+
+	text := run(t, server, "", true, "messages", "get", "0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e")
+	agent := run(t, server, "", false, "messages", "get", "0199c5e2-6a29-7b40-8e0d-2f1c3a4b5d6e")
+
+	if text.code != exitSandboxExpired || text.stderr != "Error: nobody claimed the workspace in time: run airbox signup again\n  code: claim_expired\n" {
+		t.Errorf("in a terminal got %+v", text)
+	}
+	if agent.code != exitSandboxExpired || !strings.Contains(agent.stderr, `"code":"claim_expired","message":"nobody claimed the workspace in time: run airbox signup again"`) {
+		t.Errorf("through a pipe got %+v", agent)
+	}
+}

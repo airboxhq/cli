@@ -189,7 +189,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 				return a.print(map[string]string{"registration_id": state.RegistrationID, "env": envPath, "variable": keyVariable, "mode": "test", "claim_by": state.ClaimBy})
 			}
 			fmt.Fprintf(a.stdout, "Signed up. Saved a test key to %s as %s.\n", envPath, keyVariable)
-			fmt.Fprintf(a.stdout, "The sandbox works on the simulator until %s. To keep it, ask the person for their email and run: airbox claim <email>\n", state.ClaimBy)
+			fmt.Fprintf(a.stdout, "The sandbox works on the simulator until %s. To keep it, ask the person for their email and run: airbox claim <email>\n", a.clockTime(state.ClaimBy))
 
 			return nil
 		},
@@ -243,7 +243,7 @@ airbox signup again), 5 too many tries (wait a minute), 1 anything else.`,
 				return err
 			}
 			if state.ClaimedAt != "" {
-				a.say("Already claimed on %s. Run airbox %s for what is left to go live.", state.ClaimedAt, goLive)
+				a.say("Already claimed at %s. Run airbox %s for what is left to go live.", a.clockTime(state.ClaimedAt), goLive)
 				return nil
 			}
 
@@ -481,7 +481,7 @@ func (a *app) showClaim(attempt *claimAttempt) error {
 	}
 	fmt.Fprintf(a.stdout, "Claim link: %s\n", attempt.VerificationURI)
 	fmt.Fprintf(a.stdout, "Code: %s\n", attempt.UserCode)
-	fmt.Fprintf(a.stdout, "Write the link, the code and the email in your reply to the person, with the email in bold. They sign up or sign in as %s, no other address: the link works only for that one. If they sign up, they confirm the email first. Then they type the code. Waiting until %s.\n", attempt.Email, attempt.ExpiresAt)
+	fmt.Fprintf(a.stdout, "Write the link, the code and the email in your reply to the person, with the email in bold. They sign up or sign in as %s, no other address: the link works only for that one. If they sign up, they confirm the email first. Then they type the code. Waiting until %s.\n", attempt.Email, a.clockTime(attempt.ExpiresAt))
 
 	return nil
 }
@@ -564,7 +564,7 @@ func claimRefusal(err error) error {
 	case refused.status == http.StatusTooManyRequests:
 		return &exitError{exitRateLimited, errors.New("too many claim tries: wait a minute and run airbox claim again")}
 	case refused.code == "claim_expired":
-		return &exitError{exitSandboxExpired, errors.New("the sandbox ran out before the claim: run airbox signup again")}
+		return &exitError{exitSandboxExpired, errors.New(unclaimed)}
 	case refused.code == "claimed_or_in_flight":
 		return fmt.Errorf("a person already claimed this agent: run airbox %s", goLive)
 	case refused.code == "invalid_claim_token":

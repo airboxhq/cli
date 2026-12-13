@@ -21,6 +21,9 @@ import (
 // DefaultSiteURL is where the docs live. AIRBOX_SITE_URL points the docs commands elsewhere.
 const DefaultSiteURL = "https://airboxhq.dev"
 
+// unclaimed is what any command says when nobody claimed the agent's workspace in time and the server ended it.
+const unclaimed = "nobody claimed the workspace in time: run airbox signup again"
+
 // noKey is what a command that needs a key says without one.
 var noKey = errors.New("no API key: run airbox login, or set AIRBOX_API_KEY in the environment or the project's .env. A test key comes with sign-up: https://airboxhq.dev/docs/quickstart")
 
@@ -35,9 +38,10 @@ type app struct {
 	tty       bool
 	// plain keeps a command's lines plain to a pipe too, JSON only with --json.
 	plain bool
-	// clock and sleep stand in for time in tests.
+	// clock and sleep stand in for time in tests, and zone for the computer's time zone.
 	clock func() time.Time
 	sleep func(context.Context, time.Duration) error
+	zone  *time.Location
 }
 
 // Execute runs the command line it was started with and returns the exit code.
@@ -60,6 +64,7 @@ func (a *app) runContext(ctx context.Context, args []string) int {
 	root.SetErr(a.stderr)
 
 	if err := root.ExecuteContext(ctx); err != nil {
+		err = inCLIWords(err)
 		a.fail(err)
 		var exit *exitError
 		if errors.As(err, &exit) {
@@ -219,6 +224,44 @@ func (a *app) fail(err error) {
 	if refusal.RequestID != "" {
 		fmt.Fprintf(a.stderr, "  request: %s\n", refusal.RequestID)
 	}
+}
+
+// inCLIWords says an API refusal the way the CLI is run, with its flags and commands rather than the API's headers.
+func inCLIWords(err error) error {
+	var refusal *airbox.Error
+	if !errors.As(err, &refusal) {
+		return err
+	}
+	said := *refusal
+	switch refusal.Code {
+	case "workspace_required":
+		said.Message = "name a workspace with --workspace: airbox workspaces list shows their ids"
+		return &said
+	case "claim_expired":
+		said.Message = unclaimed
+		return &exitError{exitSandboxExpired, &said}
+	}
+
+	return err
+}
+
+// clockTime is a time the API gave in the computer's time zone with its offset, such as 14:05 (+05:00), and with the
+// day when it is not today.
+func (a *app) clockTime(stamp string) string {
+	at, err := time.Parse(time.RFC3339, stamp)
+	if err != nil {
+		return stamp
+	}
+	zone := a.zone
+	if zone == nil {
+		zone = time.Local
+	}
+	at = at.In(zone)
+	if at.Format(time.DateOnly) != a.now().In(zone).Format(time.DateOnly) {
+		return at.Format("2 Jan 15:04 (-07:00)")
+	}
+
+	return at.Format("15:04 (-07:00)")
 }
 
 func isTerminal(file *os.File) bool {
