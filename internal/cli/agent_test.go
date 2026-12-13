@@ -541,6 +541,38 @@ func TestClaimWithJSONGivesTheReplyReadyToCopyToo(t *testing.T) {
 	}
 }
 
+func TestClaimInRussianPrintsOnlyTheReplyInRussianAlsoWhenItResumes(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	env := filepath.Join(project, ".env")
+	reply := api.server.URL + "/area/agent/claim/abc123\nЗарегистрируйтесь или войдите как **person@shop.kz**: ссылка работает только для этого адреса. При регистрации сначала подтвердите почту по ссылке из письма.\nКод: **482915**, до 17:10.\n"
+
+	api.polls = []func(http.ResponseWriter){refuse(http.StatusBadRequest, "authorization_pending")}
+	ctx, cancel := context.WithCancel(context.Background())
+	first := agentRunContext(t, api, config, ctx, cancel, "claim", "person@shop.kz", "--lang", "ru-RU", "--env", env)
+	api.polls = []func(http.ResponseWriter){claimed}
+	resumed := agentRun(t, api, config, false, nil, "claim", "--env", env)
+
+	for name, got := range map[string]result{"first": first, "resumed": resumed} {
+		if !strings.Contains(got.stdout, "Code: 482915\nWaiting until 17:10 (+05:00). Reply with these lines, and say you'll report when it goes through:\n\n"+reply) || strings.Contains(got.stdout, "Sign up or sign in") {
+			t.Errorf("%s printed %q", name, got.stdout)
+		}
+	}
+}
+
+func TestOnlyRussianFirstAmongTheTagsMakesTheReplyRussian(t *testing.T) {
+	for lang, want := range map[string]bool{"ru": true, "ru-RU": true, "ru_RU": true, "RU": true, "fr ru": true, "en ru": false, "fr": false, "": false} {
+		if got := russian(lang); got != want {
+			t.Errorf("russian(%q) = %v", lang, got)
+		}
+	}
+
+	a := &app{clock: func() time.Time { return now }, zone: zone}
+	if got := a.untilInRussian("2026-12-12T19:30:00Z"); got != "13 декабря 00:30" {
+		t.Errorf("past midnight %q", got)
+	}
+}
+
 func TestClaimNewEndsTheOpenClaimAndStartsAFreshOneForTheLastEmail(t *testing.T) {
 	api := newAgentAPI(t)
 	config, project := signedUp(t, api)

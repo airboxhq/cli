@@ -252,16 +252,23 @@ func (a *app) clockTime(stamp string) string {
 	if err != nil {
 		return stamp
 	}
+	at, today := a.local(at)
+	if !today {
+		return at.Format("2 Jan 15:04 (-07:00)")
+	}
+
+	return at.Format("15:04 (-07:00)")
+}
+
+// local is at in the computer's time zone, and whether that is today there.
+func (a *app) local(at time.Time) (time.Time, bool) {
 	zone := a.zone
 	if zone == nil {
 		zone = time.Local
 	}
 	at = at.In(zone)
-	if at.Format(time.DateOnly) != a.now().In(zone).Format(time.DateOnly) {
-		return at.Format("2 Jan 15:04 (-07:00)")
-	}
 
-	return at.Format("15:04 (-07:00)")
+	return at, at.Format(time.DateOnly) == a.now().In(zone).Format(time.DateOnly)
 }
 
 func isTerminal(file *os.File) bool {

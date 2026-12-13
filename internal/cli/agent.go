@@ -230,7 +230,8 @@ person typed the code in time. It never asks for input.
 email given or the last one. The old link and code stop working.
 
 --lang sends the person's language, such as --lang ru, so the link and the pages
-come in it. A new claim keeps it.
+come in it. A new claim keeps it. With ru the reply lines come in Russian, in the
+words of the Russian pages: send them as they are.
 
 Exit codes: 0 claimed, 3 the code ran out or was typed wrong five times, as the
 message says (run airbox claim --new for a new code), 4 nobody claimed the workspace
@@ -312,7 +313,7 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 				}
 			}
 
-			if err := a.showClaim(attempt); err != nil {
+			if err := a.showClaim(attempt, state.ClaimLang); err != nil {
 				return err
 			}
 
@@ -491,13 +492,19 @@ func (a *app) startClaim(ctx context.Context, state *agentState, email, lang str
 }
 
 // showClaim prints the link and the code, then the reply to the person ready to copy, in the same lines every time.
-func (a *app) showClaim(attempt *claimAttempt) error {
+func (a *app) showClaim(attempt *claimAttempt, lang string) error {
 	until, _, _ := strings.Cut(a.clockTime(attempt.ExpiresAt), " (")
-	reply := strings.Join([]string{
-		attempt.VerificationURI,
+	lines := []string{
 		"Sign up or sign in as **" + attempt.Email + "**: the link works only for that address. A new account confirms the email first.",
 		"Code: **" + attempt.UserCode + "**, until " + until + ".",
-	}, "\n")
+	}
+	if russian(lang) {
+		lines = []string{
+			"Зарегистрируйтесь или войдите как **" + attempt.Email + "**: ссылка работает только для этого адреса. При регистрации сначала подтвердите почту по ссылке из письма.",
+			"Код: **" + attempt.UserCode + "**, до " + a.untilInRussian(attempt.ExpiresAt) + ".",
+		}
+	}
+	reply := strings.Join(append([]string{attempt.VerificationURI}, lines...), "\n")
 	if a.asJSON {
 		return a.print(map[string]any{"status": "waiting", "verification_uri": attempt.VerificationURI, "user_code": attempt.UserCode, "email": attempt.Email, "expires_at": attempt.ExpiresAt, "reply": reply})
 	}
@@ -506,6 +513,37 @@ func (a *app) showClaim(attempt *claimAttempt) error {
 	fmt.Fprintf(a.stdout, "Waiting until %s. Reply with these lines, and say you'll report when it goes through:\n\n%s\n", a.clockTime(attempt.ExpiresAt), reply)
 
 	return nil
+}
+
+// russian tells whether the claim's language is Russian. Like the server, the first of ru and en among the tags wins.
+func russian(lang string) bool {
+	for _, tag := range strings.Fields(strings.ToLower(lang)) {
+		primary, _, _ := strings.Cut(strings.ReplaceAll(tag, "_", "-"), "-")
+		switch primary {
+		case "ru":
+			return true
+		case "en":
+			return false
+		}
+	}
+
+	return false
+}
+
+var monthsInRussian = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
+
+// untilInRussian is the code's last minute for a Russian reply: the time alone today, with the date otherwise.
+func (a *app) untilInRussian(stamp string) string {
+	at, err := time.Parse(time.RFC3339, stamp)
+	if err != nil {
+		return stamp
+	}
+	at, today := a.local(at)
+	if !today {
+		return fmt.Sprintf("%d %s %s", at.Day(), monthsInRussian[at.Month()-1], at.Format("15:04"))
+	}
+
+	return at.Format("15:04")
 }
 
 type claimToken struct {
