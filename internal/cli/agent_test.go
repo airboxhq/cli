@@ -492,6 +492,35 @@ func agentRunContext(t *testing.T, api *agentAPI, config string, ctx context.Con
 	return result{stdout.String(), stderr.String(), code}
 }
 
+func TestClaimNewEndsTheOpenClaimAndStartsAFreshOneForTheLastEmail(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	env := filepath.Join(project, ".env")
+
+	if got := agentRun(t, api, config, false, nil, "claim", "--new", "--env", env); got.code != 1 || !strings.Contains(got.stderr, "airbox claim --new <email>") || len(api.claims) != 0 {
+		t.Fatalf("--new with no claim before got %+v", got)
+	}
+
+	api.polls = []func(http.ResponseWriter){refuse(400, "authorization_pending")}
+	ctx, cancel := context.WithCancel(context.Background())
+	if got := agentRunContext(t, api, config, ctx, cancel, "claim", "person@shop.kz", "--env", env); got.code != 1 || len(api.claims) != 1 {
+		t.Fatalf("the interrupted claim got %+v", got)
+	}
+
+	api.claimReply = func(w http.ResponseWriter) {
+		_, _ = io.WriteString(w, `{"expires_at":"2026-12-12T12:10:00Z","claim_attempt":{"user_code":"730114","expires_in":600,"verification_uri":"`+api.server.URL+`/area/agent/claim/def456","interval":5}}`)
+	}
+	api.polls = []func(http.ResponseWriter){claimed}
+	got := agentRun(t, api, config, false, nil, "claim", "--new", "--env", env)
+
+	if got.code != 0 || !strings.HasPrefix(got.stdout, "Claim link: "+api.server.URL+"/area/agent/claim/def456\nCode: 730114\n") || len(api.claims) != 2 || api.claims[1]["email"] != "person@shop.kz" {
+		t.Fatalf("--new got %+v after claims %v", got, api.claims)
+	}
+	if state := savedAgent(t, config, project); state.ClaimEmail != "" || state.Attempt != nil || state.ClaimedAt == "" {
+		t.Errorf("kept %+v", state)
+	}
+}
+
 func TestClaimEndsWithAnExitCodeForWhatToDoNext(t *testing.T) {
 	cases := map[string]struct {
 		reply func(http.ResponseWriter)

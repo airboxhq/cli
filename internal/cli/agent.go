@@ -59,7 +59,9 @@ type agentState struct {
 	ClaimToken       string        `json:"claim_token,omitempty"`
 	ClaimBy          string        `json:"claim_token_expires,omitempty"`
 	Attempt          *claimAttempt `json:"claim_attempt,omitempty"`
-	ClaimedAt        string        `json:"claimed_at,omitempty"`
+	// ClaimEmail is the email of the last claim started, for airbox claim --new to start the next one with.
+	ClaimEmail string `json:"claim_email,omitempty"`
+	ClaimedAt  string `json:"claimed_at,omitempty"`
 }
 
 type claimAttempt struct {
@@ -199,6 +201,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 
 func (a *app) claimCommand() *cobra.Command {
 	var env string
+	var fresh bool
 
 	command := &cobra.Command{
 		Use:   "claim [email]",
@@ -217,11 +220,15 @@ Run it with no email after an interruption: it prints the same link and code aga
 and goes on waiting, or once the code ran out, still finishes the claim if the
 person typed the code in time. It never asks for input.
 
+--new ends the open claim and starts a fresh one with a new link and code, for the
+email given or the last one. The old link and code stop working.
+
 Exit codes: 0 claimed, 3 the code ran out or was typed wrong too often (run it again
 for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tries
 (wait a minute), 1 anything else.`,
-		Example: `  airbox claim person@example.com`,
-		Args:    cobra.MaximumNArgs(1),
+		Example: `  airbox claim person@example.com
+  airbox claim --new`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a.plain = true
 			ctx := a.context(cmd)
@@ -243,7 +250,16 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 				email = strings.TrimSpace(args[0])
 			}
 			attempt := state.Attempt
-			resume := attempt != nil && attempt.open(a.now()) && (email == "" || strings.EqualFold(email, attempt.Email))
+			if fresh && email == "" {
+				email = state.ClaimEmail
+				if email == "" && attempt != nil {
+					email = attempt.Email
+				}
+				if email == "" {
+					return errors.New("pass the person's email: airbox claim --new <email>")
+				}
+			}
+			resume := !fresh && attempt != nil && attempt.open(a.now()) && (email == "" || strings.EqualFold(email, attempt.Email))
 			if !resume && email == "" {
 				// The server pays out a claim the person confirmed even after its code ran out, so ask before giving up.
 				token, err := a.claimOnce(ctx, state)
@@ -274,6 +290,7 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 				}
 				attempt = started
 				state.Attempt = attempt
+				state.ClaimEmail = email
 				if _, err := saveAgent(project, state); err != nil {
 					return err
 				}
@@ -297,6 +314,7 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 		},
 	}
 	command.Flags().StringVar(&env, "env", ".env", "the project's .env file")
+	command.Flags().BoolVar(&fresh, "new", false, "end the open claim and start a fresh one with a new link and code")
 
 	return command
 }
@@ -308,6 +326,7 @@ func (a *app) claimed(project, envPath string, state *agentState, token *claimTo
 	state.ClaimToken = ""
 	state.ClaimBy = ""
 	state.Attempt = nil
+	state.ClaimEmail = ""
 	state.ClaimedAt = a.now().UTC().Format(time.RFC3339)
 	if _, err := saveAgent(project, state); err != nil {
 		return err
