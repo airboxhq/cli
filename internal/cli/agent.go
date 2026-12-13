@@ -91,6 +91,8 @@ type oauthError struct {
 	code        string
 	description string
 	requestID   string
+	// reason says why a claim stopped: "expired" or "locked".
+	reason string
 }
 
 func (e *oauthError) Error() string {
@@ -223,9 +225,9 @@ person typed the code in time. It never asks for input.
 --new ends the open claim and starts a fresh one with a new link and code, for the
 email given or the last one. The old link and code stop working.
 
-Exit codes: 0 claimed, 3 the code ran out or was typed wrong too often (run it again
-for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tries
-(wait a minute), 1 anything else.`,
+Exit codes: 0 claimed, 3 the code ran out or was typed wrong five times, as the
+message says (run airbox claim --new for a new code), 4 the sandbox ran out (run
+airbox signup again), 5 too many tries (wait a minute), 1 anything else.`,
 		Example: `  airbox claim person@example.com
   airbox claim --new`,
 		Args: cobra.MaximumNArgs(1),
@@ -263,6 +265,11 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 			if !resume && email == "" {
 				// The server pays out a claim the person confirmed even after its code ran out, so ask before giving up.
 				token, err := a.claimOnce(ctx, state)
+				var stopped *exitError
+				if attempt != nil && (token == nil && err == nil || errors.As(err, &stopped) && stopped.code == exitCodeExpired) {
+					state.Attempt = nil
+					_, _ = saveAgent(project, state)
+				}
 				if err != nil {
 					return err
 				}
@@ -270,9 +277,7 @@ for a new code), 4 the sandbox ran out (run airbox signup again), 5 too many tri
 					return a.claimed(project, envPath, state, token)
 				}
 				if attempt != nil {
-					state.Attempt = nil
-					_, _ = saveAgent(project, state)
-					return &exitError{exitCodeExpired, errors.New("the code ran out: run airbox claim <email> for a new one")}
+					return claimStopped("expired")
 				}
 				return errors.New("pass the person's email: airbox claim <email>")
 			}
@@ -358,6 +363,9 @@ func (a *app) claimOnce(ctx context.Context, state *agentState) (*claimToken, er
 	if errors.As(err, &refused) && refused.status < 500 {
 		if refused.status == http.StatusTooManyRequests {
 			return nil, claimRefusal(err)
+		}
+		if refused.code == "expired_token" {
+			return nil, claimStopped(refused.reason)
 		}
 		return nil, nil
 	}
@@ -518,11 +526,24 @@ func (a *app) pollClaim(ctx context.Context, state *agentState, attempt *claimAt
 		case refused.code == "slow_down", refused.status == http.StatusTooManyRequests:
 			interval += 5 * time.Second
 		case refused.code == "expired_token":
-			return nil, &exitError{exitCodeExpired, errors.New("the code ran out or was typed wrong too often: run airbox claim again for a new one")}
+			return nil, claimStopped(refused.reason)
 		default:
 			return nil, fmt.Errorf("the claim stopped: %s", refused.Error())
 		}
 	}
+}
+
+// claimStopped says why the server stopped the claim, by the reason it gave, and how to get a new code.
+func claimStopped(reason string) error {
+	why := "the code ran out or was typed wrong too often"
+	switch reason {
+	case "expired":
+		why = "the code ran out"
+	case "locked":
+		why = "the code was typed wrong five times"
+	}
+
+	return &exitError{exitCodeExpired, errors.New(why + ": run airbox claim --new for a new one")}
 }
 
 func signupRefusal(err error) error {
@@ -679,11 +700,12 @@ func (a *app) send(request *http.Request, into any) ([]byte, error) {
 		var refusal struct {
 			Error       any    `json:"error"`
 			Description string `json:"error_description"`
+			Reason      string `json:"reason"`
 		}
 		_ = json.Unmarshal(raw, &refusal)
 		code, _ := refusal.Error.(string)
 
-		return raw, &oauthError{status: response.StatusCode, code: code, description: refusal.Description, requestID: response.Header.Get("X-Request-Id")}
+		return raw, &oauthError{status: response.StatusCode, code: code, description: refusal.Description, requestID: response.Header.Get("X-Request-Id"), reason: refusal.Reason}
 	}
 	if into != nil {
 		if err := json.Unmarshal(raw, into); err != nil {

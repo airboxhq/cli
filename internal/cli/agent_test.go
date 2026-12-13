@@ -149,6 +149,14 @@ func refuse(status int, code string) func(w http.ResponseWriter) {
 	}
 }
 
+// refuseBecause answers a stopped claim as the server does, with the reason beside the code.
+func refuseBecause(status int, code, reason string) func(w http.ResponseWriter) {
+	return func(w http.ResponseWriter) {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, `{"error":"`+code+`","error_description":"Refused: `+code+`.","reason":"`+reason+`"}`)
+	}
+}
+
 func claimed(w http.ResponseWriter) {
 	_, _ = io.WriteString(w, `{"token_type":"Bearer","expires_in":3600,"access_token":"token-after","identity_assertion":"assertion-after","assertion_expires":"2027-01-11T12:00:00Z","scope":"test:keys:write"}`)
 }
@@ -360,7 +368,7 @@ func TestClaimWithNoEmailShowsTheOpenAttemptAgainWithoutStartingANewOne(t *testi
 	api.polls = []func(http.ResponseWriter){refuse(500, "server_error"), refuse(400, "expired_token")}
 
 	first := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", env)
-	if first.code != exitCodeExpired || !strings.Contains(first.stderr, "run airbox claim again") || savedAgent(t, config, project).Attempt != nil {
+	if first.code != exitCodeExpired || !strings.Contains(first.stderr, "run airbox claim --new for a new one") || savedAgent(t, config, project).Attempt != nil {
 		t.Fatalf("an expired code got %+v", first)
 	}
 
@@ -443,11 +451,11 @@ func TestARerunWithNoEmailAfterTheCodeRanOutAsksTheServerBeforeGivingUp(t *testi
 
 	t.Run("never confirmed", func(t *testing.T) {
 		api, config, project := interrupted(t)
-		api.polls = []func(http.ResponseWriter){refuse(400, "expired_token")}
+		api.polls = []func(http.ResponseWriter){refuseBecause(400, "expired_token", "expired")}
 
 		got := agentRunFrom(t, api, config, now.Add(15*time.Minute), "claim", "--env", filepath.Join(project, ".env"))
 
-		if got.code != exitCodeExpired || !strings.Contains(got.stderr, "airbox claim <email>") || len(api.claims) != 1 || savedAgent(t, config, project).Attempt != nil {
+		if got.code != exitCodeExpired || !strings.Contains(got.stderr, "the code ran out: run airbox claim --new for a new one") || len(api.claims) != 1 || savedAgent(t, config, project).Attempt != nil {
 			t.Fatalf("got %+v after %d claims", got, len(api.claims))
 		}
 	})
@@ -529,6 +537,9 @@ func TestClaimEndsWithAnExitCodeForWhatToDoNext(t *testing.T) {
 		says  string
 	}{
 		"the sandbox ran out": {refuse(http.StatusGone, "claim_expired"), nil, exitSandboxExpired, "run airbox signup again"},
+		"the code ran out":    {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "expired")}, exitCodeExpired, "the code ran out: run airbox claim --new for a new one"},
+		"five wrong codes":    {nil, []func(http.ResponseWriter){refuseBecause(http.StatusBadRequest, "expired_token", "locked")}, exitCodeExpired, "the code was typed wrong five times: run airbox claim --new for a new one"},
+		"an older server":     {nil, []func(http.ResponseWriter){refuse(http.StatusBadRequest, "expired_token")}, exitCodeExpired, "the code ran out or was typed wrong too often: run airbox claim --new"},
 		"too many tries":      {refuse(http.StatusTooManyRequests, "rate_limited"), nil, exitRateLimited, "wait a minute"},
 		"already claimed":     {refuse(http.StatusBadRequest, "claimed_or_in_flight"), []func(http.ResponseWriter){refuse(http.StatusBadRequest, "invalid_grant")}, 1, "already claimed"},
 	}

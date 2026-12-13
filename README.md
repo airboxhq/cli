@@ -45,7 +45,7 @@ A coding agent with no key signs up by itself. `signup` gets a sandbox workspace
 | Code | What to do |
 | --- | --- |
 | 0 | Claimed. |
-| 3 | The code ran out or was typed wrong too often: run `airbox claim` again for a new one. |
+| 3 | The code ran out, or it was typed wrong five times, as the message says: run `airbox claim --new` for a new one. |
 | 4 | The sandbox ran out: run `airbox signup` again. |
 | 5 | Too many tries: wait a minute. |
 | 1 | Anything else, as the message says. |
