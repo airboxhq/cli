@@ -514,7 +514,7 @@ func TestTimesPrintInTheComputersTimeZoneWithItsOffset(t *testing.T) {
 	claim := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", env)
 	again := agentRun(t, api, config, false, nil, "claim", "--env", env)
 
-	if !strings.Contains(signup.stdout, "on the simulator until 15 Dec 17:00 (+05:00) unless the person claims it.") {
+	if !strings.Contains(signup.stdout, "To go live, the person claims it first: ask for their email and run airbox claim <email>. Unclaimed, it's deleted at 15 Dec 17:00 (+05:00).") {
 		t.Errorf("signup said %q", signup.stdout)
 	}
 	if !strings.Contains(claim.stdout, "Waiting until 17:10 (+05:00).") {

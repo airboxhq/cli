@@ -118,7 +118,8 @@ does, and saves a test key in the project's .env as AIRBOX_API_KEY. .env goes in
 .gitignore. The claim token and the identity assertion stay in ~/.config/airbox,
 outside the project, and no key or token is printed.
 
-It lasts 72 hours unless the person claims it: run airbox claim with their email.
+To go live, the person claims it first: run airbox claim with their email.
+Unclaimed, it's deleted after 72 hours.
 
 With a key in the file already it stops with exit code 6: name another file with
 --env, or pass --force to sign up again and replace the key.
@@ -189,7 +190,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 				return a.print(map[string]string{"registration_id": state.RegistrationID, "env": envPath, "variable": keyVariable, "mode": "test", "claim_by": state.ClaimBy})
 			}
 			fmt.Fprintf(a.stdout, "Signed up. Saved a test key to %s as %s.\n", envPath, keyVariable)
-			fmt.Fprintf(a.stdout, "The workspace works on the simulator until %s unless the person claims it. Ask them for their email and run: airbox claim <email>\n", a.clockTime(state.ClaimBy))
+			fmt.Fprintf(a.stdout, "To go live, the person claims it first: ask for their email and run airbox claim <email>. Unclaimed, it's deleted at %s.\n", a.clockTime(state.ClaimBy))
 
 			return nil
 		},
