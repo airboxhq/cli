@@ -335,7 +335,8 @@ func TestClaimPrintsTheLinkAndCodeWaitsThroughPendingAndSlowDownAndKeepsTheKey(t
 	got := agentRun(t, api, config, false, &waits, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env"))
 
 	want := "Claim link: " + api.server.URL + "/area/agent/claim/abc123\nCode: 482915\n"
-	if got.code != 0 || !strings.HasPrefix(got.stdout, want) || !strings.Contains(got.stdout, "the email in bold") || !strings.Contains(got.stdout, "sign in as person@shop.kz, no other address") || !strings.Contains(got.stdout, "If they sign up, they confirm the email first.") || !strings.Contains(got.stdout, "keeps working") {
+	reply := "Reply with these lines, and say you'll report when it goes through:\n\n" + api.server.URL + "/area/agent/claim/abc123\nSign up or sign in as **person@shop.kz**: the link works only for that address. A new account confirms the email first.\nCode: **482915**, until 17:10.\n"
+	if got.code != 0 || !strings.HasPrefix(got.stdout, want) || !strings.Contains(got.stdout, reply) || !strings.Contains(got.stdout, "keeps working") {
 		t.Fatalf("got %+v", got)
 	}
 	if len(api.claims) != 1 || api.claims[0]["email"] != "person@shop.kz" || api.claims[0]["claim_token"] != "claim-secret" {
@@ -521,6 +522,22 @@ func TestTimesPrintInTheComputersTimeZoneWithItsOffset(t *testing.T) {
 	}
 	if !strings.Contains(again.stdout, "Already claimed at 17:00 (+05:00).") {
 		t.Errorf("a second claim said %q", again.stdout)
+	}
+}
+
+func TestClaimWithJSONGivesTheReplyReadyToCopyToo(t *testing.T) {
+	api := newAgentAPI(t)
+	config, project := signedUp(t, api)
+	api.polls = []func(http.ResponseWriter){claimed}
+
+	got := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--json", "--env", filepath.Join(project, ".env"))
+
+	var waiting struct {
+		Reply string `json:"reply"`
+	}
+	first, _, _ := strings.Cut(got.stdout, "\n}")
+	if err := json.Unmarshal([]byte(first+"\n}"), &waiting); err != nil || waiting.Reply != api.server.URL+"/area/agent/claim/abc123\nSign up or sign in as **person@shop.kz**: the link works only for that address. A new account confirms the email first.\nCode: **482915**, until 17:10." {
+		t.Fatalf("got %q (%v)", got.stdout, err)
 	}
 }
 

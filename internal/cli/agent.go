@@ -208,11 +208,11 @@ func (a *app) claimCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "claim [email]",
 		Short: "Have the person claim this agent into their account",
-		Long: `Starts the claim with the person's email and prints the link and the code. Write
-the link, the code and the email in your reply to the person, the email in bold:
-the link works only for that address. They open it and sign up or sign in with
-that email and no other. If they sign up, they confirm the email first. Then they
-type the code. airbox claim waits for them, so run it in the background.
+		Long: `Starts the claim with the person's email, prints the link and the code, and then
+the reply to the person, ready to copy: the link on a line of its own, the email in
+bold, as the link works only for that address, and the code with the time it runs
+out. They open the link, sign up or sign in with that email and no other, and type
+the code. airbox claim waits for them, so run it in the background.
 
 The sandbox becomes a workspace in the person's account and the key in .env keeps
 working. airbox claim keeps only the identity assertion the claim gave and forgets
@@ -474,14 +474,20 @@ func (a *app) startClaim(ctx context.Context, state *agentState, email string) (
 	return &claimAttempt{Email: email, UserCode: started.Attempt.UserCode, VerificationURI: started.Attempt.VerificationURI, Interval: started.Attempt.Interval, ExpiresAt: expires}, nil
 }
 
-// showClaim prints the link and the code in the same lines every time, for the agent to write in its reply.
+// showClaim prints the link and the code, then the reply to the person ready to copy, in the same lines every time.
 func (a *app) showClaim(attempt *claimAttempt) error {
+	until, _, _ := strings.Cut(a.clockTime(attempt.ExpiresAt), " (")
+	reply := strings.Join([]string{
+		attempt.VerificationURI,
+		"Sign up or sign in as **" + attempt.Email + "**: the link works only for that address. A new account confirms the email first.",
+		"Code: **" + attempt.UserCode + "**, until " + until + ".",
+	}, "\n")
 	if a.asJSON {
-		return a.print(map[string]any{"status": "waiting", "verification_uri": attempt.VerificationURI, "user_code": attempt.UserCode, "email": attempt.Email, "expires_at": attempt.ExpiresAt})
+		return a.print(map[string]any{"status": "waiting", "verification_uri": attempt.VerificationURI, "user_code": attempt.UserCode, "email": attempt.Email, "expires_at": attempt.ExpiresAt, "reply": reply})
 	}
 	fmt.Fprintf(a.stdout, "Claim link: %s\n", attempt.VerificationURI)
 	fmt.Fprintf(a.stdout, "Code: %s\n", attempt.UserCode)
-	fmt.Fprintf(a.stdout, "Write the link, the code and the email in your reply to the person, with the email in bold. They sign up or sign in as %s, no other address: the link works only for that one. If they sign up, they confirm the email first. Then they type the code. Waiting until %s.\n", attempt.Email, a.clockTime(attempt.ExpiresAt))
+	fmt.Fprintf(a.stdout, "Waiting until %s. Reply with these lines, and say you'll report when it goes through:\n\n%s\n", a.clockTime(attempt.ExpiresAt), reply)
 
 	return nil
 }
