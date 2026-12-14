@@ -335,8 +335,8 @@ func TestClaimPrintsTheLinkAndCodeWaitsThroughPendingAndSlowDownAndKeepsTheKey(t
 	got := agentRun(t, api, config, false, &waits, "claim", "person@shop.kz", "--env", filepath.Join(project, ".env"))
 
 	want := "Claim link: " + api.server.URL + "/area/agent/claim/abc123\nCode: 482915\n"
-	reply := "Reply with these lines, and say you'll report when it goes through:\n\n" + api.server.URL + "/area/agent/claim/abc123\nSign up or sign in as **person@shop.kz**: the link works only for that address. A new account confirms the email first.\nCode: **482915**, until 17:10.\n"
-	if got.code != 0 || !strings.HasPrefix(got.stdout, want) || !strings.Contains(got.stdout, reply) || !strings.Contains(got.stdout, "keeps working") {
+	facts := want + "Email: person@shop.kz\nWaiting until 17:10 (+05:00).\n"
+	if got.code != 0 || !strings.HasPrefix(got.stdout, facts) || strings.Contains(got.stdout, "Reply") || !strings.Contains(got.stdout, "keeps working") {
 		t.Fatalf("got %+v", got)
 	}
 	if len(api.claims) != 1 || api.claims[0]["email"] != "person@shop.kz" || api.claims[0]["claim_token"] != "claim-secret" {
@@ -514,7 +514,7 @@ func TestTimesPrintInTheComputersTimeZoneWithItsOffset(t *testing.T) {
 	claim := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--env", env)
 	again := agentRun(t, api, config, false, nil, "claim", "--env", env)
 
-	if !strings.Contains(signup.stdout, "To go live, the person claims it first: ask for their email and run airbox claim <email>. Unclaimed, it's deleted at 15 Dec 17:00 (+05:00).") {
+	if !strings.Contains(signup.stdout, "To go live, the person claims the workspace with their email (airbox claim <email>). Unclaimed, it's deleted at 15 Dec 17:00 (+05:00).") {
 		t.Errorf("signup said %q", signup.stdout)
 	}
 	if !strings.Contains(claim.stdout, "Waiting until 17:10 (+05:00).") {
@@ -525,51 +525,17 @@ func TestTimesPrintInTheComputersTimeZoneWithItsOffset(t *testing.T) {
 	}
 }
 
-func TestClaimWithJSONGivesTheReplyReadyToCopyToo(t *testing.T) {
+func TestClaimWithJSONGivesTheFactsAndNoReplyToCopy(t *testing.T) {
 	api := newAgentAPI(t)
 	config, project := signedUp(t, api)
 	api.polls = []func(http.ResponseWriter){claimed}
 
-	got := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--json", "--env", filepath.Join(project, ".env"))
+	got := agentRun(t, api, config, false, nil, "claim", "person@shop.kz", "--lang", "ru", "--json", "--env", filepath.Join(project, ".env"))
 
-	var waiting struct {
-		Reply string `json:"reply"`
-	}
+	var waiting map[string]any
 	first, _, _ := strings.Cut(got.stdout, "\n}")
-	if err := json.Unmarshal([]byte(first+"\n}"), &waiting); err != nil || waiting.Reply != api.server.URL+"/area/agent/claim/abc123\nSign up or sign in as **person@shop.kz**: the link works only for that address. A new account confirms the email first.\nCode: **482915**, until 17:10." {
+	if err := json.Unmarshal([]byte(first+"\n}"), &waiting); err != nil || len(waiting) != 5 || waiting["user_code"] != "482915" || waiting["email"] != "person@shop.kz" || waiting["reply"] != nil {
 		t.Fatalf("got %q (%v)", got.stdout, err)
-	}
-}
-
-func TestClaimInRussianPrintsOnlyTheReplyInRussianAlsoWhenItResumes(t *testing.T) {
-	api := newAgentAPI(t)
-	config, project := signedUp(t, api)
-	env := filepath.Join(project, ".env")
-	reply := api.server.URL + "/area/agent/claim/abc123\nЗарегистрируйтесь или войдите как **person@shop.kz**: ссылка работает только для этого адреса. При регистрации сначала подтвердите почту по ссылке из письма.\nКод: **482915**, до 17:10.\n"
-
-	api.polls = []func(http.ResponseWriter){refuse(http.StatusBadRequest, "authorization_pending")}
-	ctx, cancel := context.WithCancel(context.Background())
-	first := agentRunContext(t, api, config, ctx, cancel, "claim", "person@shop.kz", "--lang", "ru-RU", "--env", env)
-	api.polls = []func(http.ResponseWriter){claimed}
-	resumed := agentRun(t, api, config, false, nil, "claim", "--env", env)
-
-	for name, got := range map[string]result{"first": first, "resumed": resumed} {
-		if !strings.Contains(got.stdout, "Code: 482915\nWaiting until 17:10 (+05:00). Reply with these lines, and say you'll report when it goes through:\n\n"+reply) || strings.Contains(got.stdout, "Sign up or sign in") {
-			t.Errorf("%s printed %q", name, got.stdout)
-		}
-	}
-}
-
-func TestOnlyRussianFirstAmongTheTagsMakesTheReplyRussian(t *testing.T) {
-	for lang, want := range map[string]bool{"ru": true, "ru-RU": true, "ru_RU": true, "RU": true, "fr ru": true, "en ru": false, "fr": false, "": false} {
-		if got := russian(lang); got != want {
-			t.Errorf("russian(%q) = %v", lang, got)
-		}
-	}
-
-	a := &app{clock: func() time.Time { return now }, zone: zone}
-	if got := a.untilInRussian("2026-12-12T19:30:00Z"); got != "13 декабря 00:30" {
-		t.Errorf("past midnight %q", got)
 	}
 }
 
@@ -710,7 +676,7 @@ func TestWorkspaceShowsTheStepsLeftToGoLiveOrOnlyTheWorkspace(t *testing.T) {
 
 	got := agentRun(t, api, t.TempDir(), true, nil, "workspaces", "current", "--env", env)
 
-	want := "Workspace: Shop (w1), test key\nTo go live:\n  1. Have the person claim the workspace: run airbox claim <email>\n  2. Pay the month of every connected channel: https://area/billing\n  3. Make a live key\n"
+	want := "Workspace: Shop (w1), test key\nTo go live:\n  1. The person claims the workspace with their email: airbox claim <email>\n  2. Pay the month of every connected channel: https://area/billing\n  3. Make a live key\n"
 	if got.code != 0 || got.stdout != want {
 		t.Fatalf("got %+v", got)
 	}

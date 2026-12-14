@@ -31,7 +31,7 @@ func TestWorkspacesListUsesTheAgentSignInAndShowsTheClaimAsACommand(t *testing.T
 		t.Fatalf("got %+v with %v", got, api.bearers)
 	}
 	lines := strings.Split(strings.TrimSpace(got.stdout), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ID") || !strings.Contains(lines[1], "run airbox claim <email>, channel") || !strings.Contains(lines[2], "yes") || !strings.HasSuffix(lines[2], "-") {
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ID") || !strings.Contains(lines[1], "airbox claim <email>, channel") || !strings.Contains(lines[2], "yes") || !strings.HasSuffix(lines[2], "-") {
 		t.Errorf("printed %q", got.stdout)
 	}
 

@@ -35,12 +35,12 @@ type workspace struct {
 	ToGoLive []goLiveStep `json:"to_go_live"`
 }
 
-// claimStep is how the CLI tells an agent to do the claim, the one step that is its own.
-const claimStep = "run airbox claim <email>"
+// claimStep names the command that claims the workspace, the one step that is the CLI's own.
+const claimStep = "airbox claim <email>"
 
 func (s goLiveStep) line() string {
 	if s.Step == "claim" {
-		return "Have the person claim the workspace: " + claimStep
+		return "The person claims the workspace with their email: " + claimStep
 	}
 	switch {
 	case s.URL != nil && *s.URL != "":

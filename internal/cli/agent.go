@@ -119,8 +119,8 @@ func (a *app) signupCommand() *cobra.Command {
 as AIRBOX_API_KEY. .env goes into .gitignore. The claim token and the identity assertion stay in ~/.config/airbox,
 outside the project, and no key or token is printed.
 
-To go live, the person claims it first: run airbox claim with their email.
-Unclaimed, it's deleted after 72 hours.
+Going live needs the person to claim the workspace with their email: airbox claim
+<email>. Unclaimed, it's deleted after 72 hours.
 
 With a key in the file already it stops with exit code 6: name another file with
 --env, or pass --force to sign up again and replace the key.
@@ -191,7 +191,7 @@ Prints plain lines, also to a pipe. Pass --json for JSON.`,
 				return a.print(map[string]string{"registration_id": state.RegistrationID, "env": envPath, "variable": keyVariable, "mode": "test", "claim_by": state.ClaimBy})
 			}
 			fmt.Fprintf(a.stdout, "Signed up. Saved a test key to %s as %s.\n", envPath, keyVariable)
-			fmt.Fprintf(a.stdout, "To go live, the person claims it first: ask for their email and run airbox claim <email>. Unclaimed, it's deleted at %s.\n", a.clockTime(state.ClaimBy))
+			fmt.Fprintf(a.stdout, "To go live, the person claims the workspace with their email (airbox claim <email>). Unclaimed, it's deleted at %s.\n", a.clockTime(state.ClaimBy))
 
 			return nil
 		},
@@ -211,11 +211,10 @@ func (a *app) claimCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "claim [email]",
 		Short: "Have the person claim this agent into their account",
-		Long: `Starts the claim with the person's email, prints the link and the code, and then
-the reply to the person, ready to copy: the link on a line of its own, the email in
-bold, as the link works only for that address, and the code with the time it runs
-out. They open the link, sign up or sign in with that email and no other, and type
-the code. airbox claim waits for them, so run it in the background.
+		Long: `Starts the claim with the person's email and prints the claim link, the code,
+the email and when the code runs out. The person opens the link, signs up or in
+with that email, as the link works only for that address, and types the code.
+airbox claim waits for them, so it suits running in the background.
 
 The workspace then moves into the person's account and the key in .env keeps
 working. airbox claim keeps only the identity assertion the claim gave and forgets
@@ -229,8 +228,7 @@ person typed the code in time. It never asks for input.
 email given or the last one. The old link and code stop working.
 
 --lang sends the person's language, such as --lang ru, so the link and the pages
-come in it. A new claim keeps it. With ru the reply lines come in Russian, in the
-words of the Russian pages: send them as they are.
+come in it. A new claim keeps it.
 
 Exit codes: 0 claimed, 3 the code ran out or was typed wrong five times, as the
 message says (run airbox claim --new for a new code), 4 nobody claimed the workspace
@@ -312,7 +310,7 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 				}
 			}
 
-			if err := a.showClaim(attempt, state.ClaimLang); err != nil {
+			if err := a.showClaim(attempt); err != nil {
 				return err
 			}
 
@@ -490,59 +488,18 @@ func (a *app) startClaim(ctx context.Context, state *agentState, email, lang str
 	return &claimAttempt{Email: email, UserCode: started.Attempt.UserCode, VerificationURI: started.Attempt.VerificationURI, Interval: started.Attempt.Interval, ExpiresAt: expires}, nil
 }
 
-// showClaim prints the link and the code, then the reply to the person ready to copy, in the same lines every time.
-func (a *app) showClaim(attempt *claimAttempt, lang string) error {
-	until, _, _ := strings.Cut(a.clockTime(attempt.ExpiresAt), " (")
-	lines := []string{
-		"Sign up or sign in as **" + attempt.Email + "**: the link works only for that address. A new account confirms the email first.",
-		"Code: **" + attempt.UserCode + "**, until " + until + ".",
-	}
-	if russian(lang) {
-		lines = []string{
-			"Зарегистрируйтесь или войдите как **" + attempt.Email + "**: ссылка работает только для этого адреса. При регистрации сначала подтвердите почту по ссылке из письма.",
-			"Код: **" + attempt.UserCode + "**, до " + a.untilInRussian(attempt.ExpiresAt) + ".",
-		}
-	}
-	reply := strings.Join(append([]string{attempt.VerificationURI}, lines...), "\n")
+// showClaim prints the claim's facts, in the same lines every time. What the person is told is the agent's to word
+// (G320).
+func (a *app) showClaim(attempt *claimAttempt) error {
 	if a.asJSON {
-		return a.print(map[string]any{"status": "waiting", "verification_uri": attempt.VerificationURI, "user_code": attempt.UserCode, "email": attempt.Email, "expires_at": attempt.ExpiresAt, "reply": reply})
+		return a.print(map[string]any{"status": "waiting", "verification_uri": attempt.VerificationURI, "user_code": attempt.UserCode, "email": attempt.Email, "expires_at": attempt.ExpiresAt})
 	}
 	fmt.Fprintf(a.stdout, "Claim link: %s\n", attempt.VerificationURI)
 	fmt.Fprintf(a.stdout, "Code: %s\n", attempt.UserCode)
-	fmt.Fprintf(a.stdout, "Waiting until %s. Reply with these lines, and say you'll report when it goes through:\n\n%s\n", a.clockTime(attempt.ExpiresAt), reply)
+	fmt.Fprintf(a.stdout, "Email: %s\n", attempt.Email)
+	fmt.Fprintf(a.stdout, "Waiting until %s.\n", a.clockTime(attempt.ExpiresAt))
 
 	return nil
-}
-
-// russian tells whether the claim's language is Russian. Like the server, the first of ru and en among the tags wins.
-func russian(lang string) bool {
-	for _, tag := range strings.Fields(strings.ToLower(lang)) {
-		primary, _, _ := strings.Cut(strings.ReplaceAll(tag, "_", "-"), "-")
-		switch primary {
-		case "ru":
-			return true
-		case "en":
-			return false
-		}
-	}
-
-	return false
-}
-
-var monthsInRussian = [...]string{"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"}
-
-// untilInRussian is the code's last minute for a Russian reply: the time alone today, with the date otherwise.
-func (a *app) untilInRussian(stamp string) string {
-	at, err := time.Parse(time.RFC3339, stamp)
-	if err != nil {
-		return stamp
-	}
-	at, today := a.local(at)
-	if !today {
-		return fmt.Sprintf("%d %s %s", at.Day(), monthsInRussian[at.Month()-1], at.Format("15:04"))
-	}
-
-	return at.Format("15:04")
 }
 
 type claimToken struct {
