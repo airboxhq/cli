@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The grants of auth.md's user-claimed flow: the identity assertion buys tokens, the claim token polls for the claim.
+// The grants of agent sign-up: the identity assertion buys tokens, the claim token polls for the claim.
 const (
 	jwtBearerGrant = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 	claimGrant     = "urn:workos:agent-auth:grant-type:claim"
@@ -115,9 +115,8 @@ func (a *app) signupCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "signup",
 		Short: "Sign up as an agent and save a test key in the project's .env",
-		Long: `Signs up for a workspace in test mode, the way auth.md's user-claimed flow
-does, and saves a test key in the project's .env as AIRBOX_API_KEY. .env goes into
-.gitignore. The claim token and the identity assertion stay in ~/.config/airbox,
+		Long: `Signs up for a workspace in test mode and saves a test key in the project's .env
+as AIRBOX_API_KEY. .env goes into .gitignore. The claim token and the identity assertion stay in ~/.config/airbox,
 outside the project, and no key or token is printed.
 
 To go live, the person claims it first: run airbox claim with their email.
@@ -386,7 +385,7 @@ func (a *app) claimOnce(ctx context.Context, state *agentState) (*claimToken, er
 	return nil, err
 }
 
-// discover finds the sign-up endpoints from the API itself, as auth.md has an agent do: a call with no key names the
+// discover finds the sign-up endpoints from the API itself, as the protocol has an agent do: a call with no key names the
 // resource's metadata, which names the authorization server, whose metadata lists them under agent_auth.
 func (a *app) discover(ctx context.Context, base string) (endpoints, error) {
 	var found endpoints

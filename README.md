@@ -56,7 +56,7 @@ After the claim the agent's sign-in works across the person's account, in test m
 
 `signup` and `keys create` also write `AIRBOX_BASE_URL` into `.env` when the API is not the default one, so a key for a local or staging server carries its address.
 
-`workspaces current` shows the workspace the key works in, test or live, and the steps left to go live with their pages. The whole flow by hand is in [auth.md](https://airboxhq.dev/auth.md).
+`workspaces current` shows the workspace the key works in, test or live, and the steps left to go live with their pages. The whole flow by hand is in [Agent sign-up](https://airboxhq.dev/docs/agent-signup).
 
 ## Send
 
