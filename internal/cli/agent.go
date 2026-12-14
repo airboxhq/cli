@@ -249,7 +249,7 @@ in time (run airbox signup again), 5 too many tries (wait a minute), 1 anything 
 				return err
 			}
 			if state.ClaimedAt != "" {
-				a.say("Already claimed at %s. Run airbox %s for what is left to go live.", a.clockTime(state.ClaimedAt), goLive)
+				a.say("Already claimed at %s. airbox %s shows what is left to go live.", a.clockTime(state.ClaimedAt), goLive)
 				return nil
 			}
 
@@ -351,7 +351,7 @@ func (a *app) claimed(project, envPath string, state *agentState, token *claimTo
 		return a.print(map[string]string{"status": "claimed", "env": envPath, "variable": keyVariable})
 	}
 	fmt.Fprintf(a.stdout, "Claimed. The workspace is in the person's account now, and the key in %s keeps working.\n", envPath)
-	fmt.Fprintf(a.stdout, "Run airbox %s for what is left to go live.\n", goLive)
+	fmt.Fprintf(a.stdout, "airbox %s shows what is left to go live.\n", goLive)
 
 	return nil
 }
