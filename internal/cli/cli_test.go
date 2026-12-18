@@ -268,6 +268,44 @@ func TestWebhooksTriggerSignsAnEventTheSDKVerifiesWithTheSecretFromTheFlagTheEnv
 	}
 }
 
+func TestWebhooksTriggerSendsASampleOfEachEventWithTheKeysOfProductionsOpenAPI(t *testing.T) {
+	secret := "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+	keys := map[string][]string{
+		"message.received": {"id", "contact_id", "from", "user_id", "username", "name", "channel", "type", "text", "reply_to", "edited_at", "received_at", "free_text_until"},
+		"message.reaction": {"message_id", "contact_id", "from", "user_id", "username", "channel", "emoji", "action", "reacted_at"},
+		"message.edited":   {"id", "contact_id", "from", "user_id", "username", "channel", "text", "edit_count", "edited_at"},
+	}
+	var seen []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if _, err := airbox.VerifyWebhook(body, r.Header, secret); err != nil {
+			t.Errorf("not verified: %v", err)
+		}
+		var envelope map[string]any
+		_ = json.Unmarshal(body, &envelope)
+		seen = append(seen, envelope)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	for event, want := range keys {
+		got := run(t, nil, "", false, "webhooks", "trigger", server.URL, "--secret", secret, "--event", event)
+		if got.code != 0 {
+			t.Fatalf("%s: %+v", event, got)
+		}
+		last := seen[len(seen)-1]
+		data, _ := last["data"].(map[string]any)
+		if last["type"] != event || len(data) != len(want) {
+			t.Errorf("%s: got %v", event, last)
+		}
+		for _, key := range want {
+			if _, ok := data[key]; !ok {
+				t.Errorf("%s has no %s", event, key)
+			}
+		}
+	}
+}
+
 func TestDocsSearchRanksATitleMatchFirstAndReadTakesAnAddress(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

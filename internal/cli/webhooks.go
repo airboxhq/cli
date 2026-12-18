@@ -104,7 +104,7 @@ the project's .env, and starts with whsec_.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&event, "event", "message.received", "message.received or webhook.test")
+	cmd.Flags().StringVar(&event, "event", "message.received", "message.received, message.reaction, message.edited or webhook.test")
 	cmd.Flags().StringVar(&secret, "secret", "", "the webhook's signing secret, whsec_...")
 
 	return cmd
@@ -156,13 +156,39 @@ func sampleEvent(event string, now time.Time) ([]byte, error) {
 			"channel":         "whatsapp",
 			"type":            "text",
 			"text":            map[string]string{"body": "Hello! When will my order be ready?"},
+			"reply_to":        nil,
+			"edited_at":       nil,
 			"received_at":     at,
 			"free_text_until": now.Add(24 * time.Hour).Format(time.RFC3339),
+		}
+	case "message.reaction":
+		envelope["data"] = map[string]any{
+			"message_id": newID(),
+			"contact_id": "0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10",
+			"from":       "+77011234567",
+			"user_id":    nil,
+			"username":   nil,
+			"channel":    "whatsapp",
+			"emoji":      "👍",
+			"action":     "added",
+			"reacted_at": at,
+		}
+	case "message.edited":
+		envelope["data"] = map[string]any{
+			"id":         newID(),
+			"contact_id": "0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10",
+			"from":       "17841400000000000",
+			"user_id":    nil,
+			"username":   nil,
+			"channel":    "instagram",
+			"text":       "Hello! When will my order be ready for Friday?",
+			"edit_count": 1,
+			"edited_at":  at,
 		}
 	case "webhook.test":
 		envelope["data"] = map[string]string{"message": "A test event from the Airbox CLI."}
 	default:
-		return nil, fmt.Errorf("no sample for %q: use message.received or webhook.test", event)
+		return nil, fmt.Errorf("no sample for %q: use message.received, message.reaction, message.edited or webhook.test", event)
 	}
 
 	return json.Marshal(envelope)
