@@ -62,11 +62,14 @@ After the claim the agent's sign-in works across the person's account, in test m
 
 ```bash
 airbox messages send --to +77011234567 --text "Your order is ready"
+airbox messages send --to KZ.13491208655302741918 --text "Thanks, we got it"
 airbox messages send --to +77011234567 --template order_ready --language en --param 1042
 airbox messages send --to +77011234567 --document https://example.com/invoice.pdf --filename invoice.pdf
 airbox messages send --data @buttons.json
 airbox messages get <id>
 ```
+
+`--to` takes a phone in E.164, the `user_id` of a WhatsApp customer who shared no number, which `contacts list` shows in its USER ID column, or an Instagram customer's `from`. `simulate --from` takes a `user_id` too, to make up a customer with no number.
 
 `--data` takes the whole message as JSON, for buttons, lists and locations: inline, `@file` or `-` for standard input. A media flag takes a public link, or the id `airbox media upload` gives.
 

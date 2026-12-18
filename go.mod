@@ -3,7 +3,7 @@ module github.com/airboxhq/cli
 go 1.26.0
 
 require (
-	github.com/airboxhq/airbox-go v0.5.0
+	github.com/airboxhq/airbox-go v0.8.0
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/term v0.49.0
 )

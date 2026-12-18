@@ -150,6 +150,8 @@ func sampleEvent(event string, now time.Time) ([]byte, error) {
 			"id":              newID(),
 			"contact_id":      "0199c5e2-1f0a-7a42-8d1e-5b7c9a2e4f10",
 			"from":            "+77011234567",
+			"user_id":         nil,
+			"username":        nil,
 			"name":            "Asel",
 			"channel":         "whatsapp",
 			"type":            "text",

@@ -186,7 +186,7 @@ Only a test key may call it.`,
 			return a.print(message)
 		},
 	}
-	cmd.Flags().StringVar(&params.From, "from", "", "the customer's phone in E.164")
+	cmd.Flags().StringVar(&params.From, "from", "", "the customer's phone in E.164, or a WhatsApp user_id such as KZ.13491208655302741918 for one with no number")
 	cmd.Flags().StringVar(&params.Text, "text", "", "what the customer writes")
 	cmd.Flags().StringVar(&params.Name, "name", "", "the customer's name")
 

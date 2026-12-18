@@ -32,9 +32,9 @@ func (a *app) listContactsCommand() *cobra.Command {
 
 			rows := [][]string{}
 			for _, contact := range page.Data {
-				rows = append(rows, []string{contact.ID, contact.Name, value(contact.Phone), value(contact.Channel), strconv.FormatBool(contact.Consent)})
+				rows = append(rows, []string{contact.ID, contact.Name, value(contact.Phone), value(contact.UserID), value(contact.Channel), strconv.FormatBool(contact.Consent)})
 			}
-			if err := a.table(page, []string{"ID", "NAME", "PHONE", "CHANNEL", "CONSENT"}, rows); err != nil {
+			if err := a.table(page, []string{"ID", "NAME", "PHONE", "USER ID", "CHANNEL", "CONSENT"}, rows); err != nil {
 				return err
 			}
 			if page.HasMore && len(page.Data) > 0 {

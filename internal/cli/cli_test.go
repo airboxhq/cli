@@ -161,17 +161,23 @@ func TestContactsListPrintsATableInATerminalWithTheNextPage(t *testing.T) {
 		if r.URL.Query().Get("limit") != "1" {
 			t.Errorf("got query %s", r.URL.RawQuery)
 		}
-		_, _ = io.WriteString(w, `{"data":[{"id":"c_1","name":"Asel","phone":"+77011234567","channel":"whatsapp","consent":true}],"has_more":true}`)
+		_, _ = io.WriteString(w, `{"data":[{"id":"c_1","name":"Asel","phone":"+77011234567","user_id":null,"channel":"whatsapp","consent":true},{"id":"c_2","name":"Dana","phone":null,"user_id":"KZ.13491208655302741918","channel":"whatsapp","consent":true}],"has_more":true}`)
 	}))
 	defer server.Close()
 	t.Setenv("AIRBOX_API_KEY", "abx_test_key")
 
 	got := run(t, server, "", true, "contacts", "list", "--limit", "1")
 
-	if !strings.Contains(got.stdout, "c_1  Asel  +77011234567  whatsapp  true") {
+	if !strings.Contains(got.stdout, "PHONE") || !strings.Contains(got.stdout, "USER ID") {
 		t.Errorf("got stdout %q", got.stdout)
 	}
-	if got.stderr != "More: airbox contacts list --after c_1\n" {
+	if !strings.Contains(got.stdout, "c_1  Asel  +77011234567                           whatsapp  true") {
+		t.Errorf("got stdout %q", got.stdout)
+	}
+	if !strings.Contains(got.stdout, "c_2  Dana                KZ.13491208655302741918  whatsapp  true") || strings.Contains(got.stdout, "null") {
+		t.Errorf("got stdout %q", got.stdout)
+	}
+	if got.stderr != "More: airbox contacts list --after c_2\n" {
 		t.Errorf("got stderr %q", got.stderr)
 	}
 }

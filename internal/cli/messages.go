@@ -37,6 +37,7 @@ file's id from airbox media upload.
 --data takes the whole body as JSON, for buttons, lists and locations: inline,
 @file or - for standard input. --to and --channel override what it says.`,
 		Example: `  airbox messages send --to +77011234567 --text "Your order is ready"
+  airbox messages send --to KZ.13491208655302741918 --text "Thanks, we got it"
   airbox messages send --to +77011234567 --template order_ready --language en --param 1042
   airbox messages send --to +77011234567 --document https://example.com/invoice.pdf --filename invoice.pdf
   airbox messages send --data @buttons.json`,
@@ -65,7 +66,7 @@ file's id from airbox media upload.
 	}
 
 	flags := cmd.Flags()
-	flags.StringVar(&f.to, "to", "", "a phone in E.164, such as +77011234567, or an Instagram customer's from")
+	flags.StringVar(&f.to, "to", "", "a phone in E.164, such as +77011234567, a WhatsApp customer's user_id, such as KZ.13491208655302741918, or an Instagram customer's from")
 	flags.StringVar(&f.channel, "channel", "", "whatsapp, instagram or auto (default auto, whatsapp for a template)")
 	flags.StringVar(&f.text, "text", "", "a text message")
 	flags.StringVar(&f.image, "image", "", "an image: a link or a media id")
@@ -156,7 +157,7 @@ func (f sendFlags) message(stdin io.Reader) (*airbox.SendMessageParams, error) {
 	case len(kinds) == 0 && f.data == "":
 		return nil, errors.New("say what to send: --text, --image, --video, --audio, --voice, --document, --template or --data")
 	case message.To == "":
-		return nil, errors.New("--to is required: a phone in E.164, such as +77011234567")
+		return nil, errors.New("--to is required: a phone in E.164, such as +77011234567, or a WhatsApp user_id")
 	}
 	if message.Channel == "" {
 		message.Channel = "auto"
