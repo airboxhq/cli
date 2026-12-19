@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// last is the headers of the latest call to /v1/workspaces or /v1/keys.
+// last is the headers of the latest call to /v1/account/workspaces or /v1/keys.
 func (api *agentAPI) last() http.Header {
 	api.mu.Lock()
 	defer api.mu.Unlock()

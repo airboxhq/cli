@@ -13,7 +13,7 @@ This repository is the Airbox CLI, `airbox`: the Airbox API (WhatsApp and Instag
 
 ## Working on it
 
-- `cmd/airbox/main.go` sets the version, and each command group is a file in `internal/cli`. Commands call the SDK, never the API by hand, except `docs` (the public site), `webhooks trigger` and `webhooks listen` (your receiver) and the agent commands in `agent.go` and `workspaces.go`: the agent sign-up endpoints, `/v1/keys`, `/v1/account`, `/v1/workspaces` and `/v1/webhooks/listen` are not in the SDK.
+- `cmd/airbox/main.go` sets the version, and each command group is a file in `internal/cli`. Commands call the SDK, never the API by hand, except `docs` (the public site), `webhooks trigger` and `webhooks listen` (your receiver) and the agent commands in `agent.go` and `workspaces.go`: the agent sign-up endpoints, `/v1/keys`, `/v1/workspace`, `/v1/account/workspaces` and `/v1/webhooks/listen` are not in the SDK.
 - Run `go vet ./...` and `go test ./...`. The tests stand up an `httptest` server for the API and the docs, and set `AIRBOX_BASE_URL` and `AIRBOX_SITE_URL` to it.
 - Help texts are short and plain. A new flag or command goes into the README and into https://airboxhq.dev/docs/cli, which is built in the Airbox app.
 - A `v*.*.*` tag releases: `.github/workflows/release.yml` runs the tests, GoReleaser builds the binaries and the Homebrew cask, and the npm package in `npm/` is staged with the tag's version. `npm/bin/airbox.js` downloads the binary for its platform and checks it against `checksums.txt`.

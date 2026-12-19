@@ -69,8 +69,12 @@ func (api *agentAPI) serve(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, `{"error":{"code":"unauthenticated","message":"No key."}}`)
 			return
 		}
+		api.t.Errorf("GET /v1/account with %q: it takes an account key only", r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"code":"account_key_required","message":"Use GET /v1/workspace."}}`)
+	case "GET /v1/workspace":
 		if r.Header.Get("Authorization") != "Bearer abx_test_saved" {
-			api.t.Errorf("GET /v1/account with %q", r.Header.Get("Authorization"))
+			api.t.Errorf("GET /v1/workspace with %q", r.Header.Get("Authorization"))
 		}
 		_, _ = io.WriteString(w, api.account)
 	case "GET /.well-known/oauth-protected-resource/v1":
@@ -112,11 +116,11 @@ func (api *agentAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = io.WriteString(w, `{"registration_id":"0199c5e2-6a29-7b40-8e0d-2f1c3acffb3c","claim_attempt_id":"a1","status":"initiated","expires_at":"2026-12-12T12:10:00Z","claim_attempt":{"user_code":"482915","expires_in":600,"verification_uri":"`+url+`/area/agent/claim/abc123","interval":5}}`)
-	case "GET /v1/workspaces":
+	case "GET /v1/account/workspaces":
 		api.bearers = append(api.bearers, r.Header.Get("Authorization"))
 		api.headers = append(api.headers, r.Header.Clone())
 		_, _ = io.WriteString(w, api.workspaces)
-	case "POST /v1/workspaces":
+	case "POST /v1/account/workspaces":
 		api.bearers = append(api.bearers, r.Header.Get("Authorization"))
 		api.headers = append(api.headers, r.Header.Clone())
 		_ = json.NewDecoder(r.Body).Decode(&api.created)

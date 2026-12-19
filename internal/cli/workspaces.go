@@ -173,7 +173,7 @@ The key comes from --api-key, AIRBOX_API_KEY, the project's .env or airbox login
 				} `json:"workspace"`
 				ToGoLive []goLiveStep `json:"to_go_live"`
 			}
-			raw, err := a.call(a.context(cmd), http.MethodGet, key.base+"/account", key.bearer, nil, &account)
+			raw, err := a.call(a.context(cmd), http.MethodGet, key.base+"/workspace", key.bearer, nil, &account)
 			if err != nil {
 				return err
 			}
@@ -229,7 +229,7 @@ AIRBOX_API_KEY, the project's .env or airbox login.`,
 			var page struct {
 				Data []workspace `json:"data"`
 			}
-			raw, err := a.call(ctx, http.MethodGet, who.base+"/workspaces", who.bearer, nil, &page)
+			raw, err := a.call(ctx, http.MethodGet, who.base+"/account/workspaces", who.bearer, nil, &page)
 			if err != nil {
 				return err
 			}
@@ -277,7 +277,7 @@ Make a key in it with airbox keys create --workspace <id>.`,
 			}
 
 			var created workspace
-			raw, err := a.callWith(ctx, http.MethodPost, agent.base+"/workspaces", agent.bearer, map[string]string{"name": args[0]}, &created, idempotency)
+			raw, err := a.callWith(ctx, http.MethodPost, agent.base+"/account/workspaces", agent.bearer, map[string]string{"name": args[0]}, &created, idempotency)
 			if err != nil {
 				return err
 			}
