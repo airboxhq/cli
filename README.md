@@ -24,6 +24,29 @@ airbox login
 
 Paste your API key. It is checked with the API, then saved in `~/.config/airbox/config.json`, readable by you only. `--api-key`, or `AIRBOX_API_KEY` in the environment or in the project's `.env`, takes its place. A test key (`abx_test_`) sends to the simulator, so nothing reaches a real phone.
 
+An account key (`abx_acct_`) works across the whole account: make one on the Settings page of your Airbox account (app.airboxhq.dev/settings) and give it to `airbox login`, `--api-key` or `AIRBOX_ACCOUNT_KEY`. `login` checks it with the API and saves it next to the workspace key, one of each, and `logout` removes both. A command that needs the account key and gets a workspace key says so, and the other way round.
+
+## Work across the account
+
+```bash
+airbox workspaces list
+airbox workspaces get <id>
+airbox workspaces create "Shop staging"
+```
+
+With an account key, `workspaces list` shows every workspace and `workspaces get` one with its channels and the steps left to go live. `workspaces create` makes a workspace and prints its live and test keys once: the CLI saves neither, so copy them. With only a workspace key, `workspaces list` shows that key's own workspace. `list` and `create` take an account key from `--api-key`, then `AIRBOX_ACCOUNT_KEY`, then the project's agent sign-in, then the saved one. `get` and `connect-link --workspace` take an account key only, never the agent's sign-in.
+
+## Connect links
+
+```bash
+airbox connect-link create --language ru --business-name "Dostar Clinic"
+airbox connect-link get
+airbox connect-link revoke
+airbox connect-link create --workspace <id>
+```
+
+A connect link is a page you send your client, where they connect their own WhatsApp and Instagram to the workspace. It works seven days. `create` prints its address and replaces a link the workspace has. With a live workspace key (`abx_live_`, a test key is refused) it is the key's own workspace, with an account key name one with `--workspace <id>`. The pre-fill flags take the API's fields: `--language`, `--phone-display-name`, `--phone-description`, `--phone-category`, `--business-id`, `--business-name`, `--business-email`, `--business-website`, `--business-country`, `--business-phone`. `--idempotency-key` makes a retry return the same link.
+
 ## Sign up as an agent
 
 ```bash

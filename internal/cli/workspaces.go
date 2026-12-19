@@ -139,11 +139,12 @@ func (a *app) workspacesCommand() *cobra.Command {
 	group := &cobra.Command{
 		Use:   "workspaces",
 		Short: "Your workspaces and what each needs to go live",
-		Long: `A key works in its own workspace. An agent's sign-in works across the person's
+		Long: `A workspace key works in its own workspace. An account key (airbox login with
+abx_acct_, or AIRBOX_ACCOUNT_KEY) and an agent's sign-in work across the person's
 account: pick one of its workspaces with --workspace.`,
 		Args: cobra.NoArgs,
 	}
-	group.AddCommand(a.currentWorkspaceCommand(), a.listWorkspacesCommand(), a.createWorkspaceCommand())
+	group.AddCommand(a.currentWorkspaceCommand(), a.listWorkspacesCommand(), a.getWorkspaceCommand(), a.createWorkspaceCommand())
 
 	return group
 }
@@ -206,57 +207,87 @@ func (a *app) listWorkspacesCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "list",
 		Short: "Every workspace you work in, and what each needs to go live",
-		Long: `Lists the workspaces of the person's account with an agent's sign-in, or the key's
-own workspace with a key.
+		Long: `Lists the workspaces of the person's account with an account key or an agent's
+sign-in. With only a workspace key it lists that one workspace.
 
-It uses --api-key when given, then the project's agent sign-in, then a key from
-AIRBOX_API_KEY, the project's .env or airbox login.`,
+It uses an account key from --api-key, AIRBOX_ACCOUNT_KEY, then the project's
+agent sign-in, then the account key airbox login saved. With none of them it
+uses the workspace key from --api-key, AIRBOX_API_KEY, the project's .env or
+airbox login.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := a.context(cmd)
-			who := a.keyFor(env)
-			if a.apiKey == "" && hasAgent(env) {
-				agent, err := a.agentFor(ctx, env)
-				if err != nil {
+			if a.apiKey == "" || isAccountKey(a.apiKey) {
+				who, err := a.accountFor(ctx, env)
+				if err == nil {
+					return a.listAccount(ctx, who)
+				}
+				if !errors.Is(err, noAccountKey) {
 					return err
 				}
-				who = agent
-			}
-			if who.bearer == "" {
-				return errors.New("no API key: run airbox login, or set AIRBOX_API_KEY. A coding agent with none runs airbox signup")
 			}
 
-			var page struct {
-				Data []workspace `json:"data"`
-			}
-			raw, err := a.call(ctx, http.MethodGet, who.base+"/account/workspaces", who.bearer, nil, &page)
-			if err != nil {
-				return err
-			}
-			if a.json() {
-				_, err := a.stdout.Write(append(bytes.TrimSpace(raw), '\n'))
-				return err
-			}
-
-			rows := make([][]string, 0, len(page.Data))
-			for _, each := range page.Data {
-				steps := make([]string, 0, len(each.ToGoLive))
-				for _, step := range left(each.ToGoLive) {
-					steps = append(steps, step.short())
-				}
-				live := "no"
-				if each.Live {
-					live = "yes"
-				}
-				rows = append(rows, []string{each.ID, each.Name, live, orDash(strings.Join(steps, ", "))})
-			}
-
-			return a.table(nil, []string{"ID", "NAME", "LIVE", "LEFT TO GO LIVE"}, rows)
+			return a.listOwn(ctx, env)
 		},
 	}
 	command.Flags().StringVar(&env, "env", ".env", "the project's .env file, to find its agent sign-in or its key")
 
 	return command
+}
+
+func (a *app) listAccount(ctx context.Context, who credential) error {
+	var page struct {
+		Data []workspace `json:"data"`
+	}
+	raw, err := a.call(ctx, http.MethodGet, who.base+"/account/workspaces", who.bearer, nil, &page)
+	if err != nil {
+		return err
+	}
+	if a.json() {
+		_, err := a.stdout.Write(append(bytes.TrimSpace(raw), '\n'))
+		return err
+	}
+
+	return a.workspaceTable(page.Data)
+}
+
+// listOwn is the one workspace a workspace key works in, in the shape the account's list has.
+func (a *app) listOwn(ctx context.Context, env string) error {
+	key := a.keyFor(env)
+	if key.bearer == "" {
+		return errors.New("no key: run airbox login, or set AIRBOX_API_KEY or AIRBOX_ACCOUNT_KEY. A coding agent with none runs airbox signup")
+	}
+
+	var current struct {
+		Workspace struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"workspace"`
+		Live     bool         `json:"live"`
+		ToGoLive []goLiveStep `json:"to_go_live"`
+	}
+	if _, err := a.call(ctx, http.MethodGet, key.base+"/workspace", key.bearer, nil, &current); err != nil {
+		return err
+	}
+	own := workspace{ID: current.Workspace.ID, Name: current.Workspace.Name, Live: current.Live, ToGoLive: current.ToGoLive}
+	if a.json() {
+		return a.print(map[string]any{"data": []workspace{own}, "has_more": false})
+	}
+
+	return a.workspaceTable([]workspace{own})
+}
+
+func (a *app) workspaceTable(workspaces []workspace) error {
+	rows := make([][]string, 0, len(workspaces))
+	for _, each := range workspaces {
+		steps := make([]string, 0, len(each.ToGoLive))
+		for _, step := range left(each.ToGoLive) {
+			steps = append(steps, step.short())
+		}
+		rows = append(rows, []string{each.ID, each.Name, yesNo(each.Live), orDash(strings.Join(steps, ", "))})
+	}
+
+	return a.table(nil, []string{"ID", "NAME", "LIVE", "LEFT TO GO LIVE"}, rows)
 }
 
 func (a *app) createWorkspaceCommand() *cobra.Command {
@@ -265,19 +296,26 @@ func (a *app) createWorkspaceCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Make a workspace in the person's account",
-		Long: `Makes a test workspace in the person's account with the project's agent sign-in.
-Make a key in it with airbox keys create --workspace <id>.`,
+		Long: `Makes a workspace in the account with an account key or the project's agent
+sign-in.
+
+With an account key the workspace gets a live and a test key, and they are
+printed once: the CLI saves none, so copy them now. An agent's workspace is a test
+one: make its key with airbox keys create --workspace <id>.`,
 		Example: `  airbox workspaces create "Shop staging"`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := a.context(cmd)
-			agent, err := a.agentFor(ctx, env)
+			who, err := a.accountFor(ctx, env)
 			if err != nil {
 				return err
 			}
 
-			var created workspace
-			raw, err := a.callWith(ctx, http.MethodPost, agent.base+"/account/workspaces", agent.bearer, map[string]string{"name": args[0]}, &created, idempotency)
+			var created struct {
+				workspace
+				keysOfCreated
+			}
+			raw, err := a.callWith(ctx, http.MethodPost, who.base+"/account/workspaces", who.bearer, map[string]string{"name": args[0]}, &created, idempotency)
 			if err != nil {
 				return err
 			}
@@ -286,6 +324,15 @@ Make a key in it with airbox keys create --workspace <id>.`,
 				return err
 			}
 			fmt.Fprintf(a.stdout, "Made workspace %s (%s).\n", created.Name, created.ID)
+			if created.Keys != nil {
+				fmt.Fprintln(a.stdout, "Its keys, shown this once and saved nowhere. Copy them now:")
+				fmt.Fprintf(a.stdout, "  live: %s\n  test: %s\n", created.Keys.Live.Key, created.Keys.Test.Key)
+				return nil
+			}
+			if !who.agent {
+				fmt.Fprintln(a.stdout, "A call with this idempotency key made it before, and its keys were shown then.")
+				return nil
+			}
 			fmt.Fprintf(a.stdout, "Make its key with: airbox keys create --workspace %s\n", created.ID)
 
 			return nil

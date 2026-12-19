@@ -41,6 +41,10 @@ type agentAPI struct {
 	headers    []http.Header
 	created    map[string]any
 	keyRefusal string
+	// extra answers the paths a test adds, by "METHOD /v1/path".
+	extra map[string]func(w http.ResponseWriter, r *http.Request)
+	// createReply replaces the answer to POST /v1/account/workspaces.
+	createReply string
 	// listen answers /v1/webhooks/listen, for airbox webhooks listen with the agent's sign-in.
 	listen http.HandlerFunc
 }
@@ -67,6 +71,10 @@ func (api *agentAPI) serve(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+url+`/.well-known/oauth-protected-resource/v1"`)
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = io.WriteString(w, `{"error":{"code":"unauthenticated","message":"No key."}}`)
+			return
+		}
+		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer abx_acct_") {
+			_, _ = io.WriteString(w, `{"id":"a1","name":"Dostar","created_at":"2026-12-01T10:00:00Z","workspaces":2,"webhook":{"url":null,"events":[]}}`)
 			return
 		}
 		api.t.Errorf("GET /v1/account with %q: it takes an account key only", r.Header.Get("Authorization"))
@@ -125,6 +133,10 @@ func (api *agentAPI) serve(w http.ResponseWriter, r *http.Request) {
 		api.headers = append(api.headers, r.Header.Clone())
 		_ = json.NewDecoder(r.Body).Decode(&api.created)
 		w.WriteHeader(http.StatusCreated)
+		if api.createReply != "" {
+			_, _ = io.WriteString(w, api.createReply)
+			return
+		}
 		_, _ = io.WriteString(w, `{"id":"w2","name":"Shop staging","live":false,"to_go_live":[]}`)
 	case "POST /v1/keys":
 		api.keyTokens = append(api.keyTokens, r.Header.Get("Authorization"))
@@ -139,6 +151,11 @@ func (api *agentAPI) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"id":"k1","name":"Claude Code, shop-backend","mode":"test","key":"`+key+`","created_at":"2026-12-12T12:00:00Z"}`)
 	default:
+		if handle := api.extra[r.Method+" "+r.URL.Path]; handle != nil {
+			api.headers = append(api.headers, r.Header.Clone())
+			handle(w, r)
+			return
+		}
 		if api.listen != nil && strings.HasPrefix(r.URL.Path, "/v1/webhooks/listen") {
 			api.headers = append(api.headers, r.Header.Clone())
 			api.listen(w, r)

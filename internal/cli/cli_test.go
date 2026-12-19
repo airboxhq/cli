@@ -407,3 +407,59 @@ func TestAWorkspaceNobodyClaimedInTimeSaysToSignUpAgainWithExitCode4(t *testing.
 		t.Errorf("through a pipe got %+v", agent)
 	}
 }
+
+func TestLoginSavesAnAccountKeyNextToTheWorkspaceKeyAndLogoutRemovesBoth(t *testing.T) {
+	api := newAgentAPI(t)
+	api.account = `{"data":[]}`
+	api.extra = map[string]func(http.ResponseWriter, *http.Request){
+		"GET /v1/channels": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"data":[]}`)
+		},
+	}
+	config := t.TempDir()
+	path := filepath.Join(config, "airbox", "config.json")
+
+	for _, key := range []string{"abx_test_saved", "abx_acct_saved"} {
+		t.Setenv("XDG_CONFIG_HOME", config)
+		t.Setenv("AIRBOX_BASE_URL", api.server.URL+"/v1")
+		var stdout, stderr bytes.Buffer
+		a := &app{version: "1.2.3", stdin: strings.NewReader(key + "\n"), stdout: &stdout, stderr: &stderr}
+		if code := a.run([]string{"login"}); code != 0 {
+			t.Fatalf("%s gave %d: %s", key, code, stderr.String())
+		}
+	}
+	var saved map[string]string
+	if err := json.Unmarshal([]byte(read(t, path)), &saved); err != nil || saved["api_key"] != "abx_test_saved" || saved["account_key"] != "abx_acct_saved" {
+		t.Fatalf("saved %v: %v", saved, err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	a := &app{version: "1.2.3", stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr}
+	if code := a.run([]string{"logout"}); code != 0 {
+		t.Fatalf("logout gave %d", code)
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("kept the file")
+	}
+}
+
+func TestLoginRefusesAnAccountKeyTheAPIRefuses(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"code":"unauthenticated","message":"Wrong key."}}`)
+	}))
+	defer server.Close()
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("AIRBOX_BASE_URL", server.URL+"/v1")
+
+	var stdout, stderr bytes.Buffer
+	a := &app{version: "1.2.3", stdin: strings.NewReader("abx_acct_wrong\n"), stdout: &stdout, stderr: &stderr}
+
+	if code := a.run([]string{"login"}); code != 1 || !strings.Contains(stderr.String(), "unauthenticated") {
+		t.Fatalf("gave %d: %s", code, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(config, "airbox", "config.json")); err == nil {
+		t.Error("saved the key")
+	}
+}

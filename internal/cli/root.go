@@ -92,7 +92,7 @@ Docs: https://airboxhq.dev/docs`,
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}
-	root.PersistentFlags().StringVar(&a.apiKey, "api-key", "", "API key, instead of AIRBOX_API_KEY, the project's .env or the saved one")
+	root.PersistentFlags().StringVar(&a.apiKey, "api-key", "", "API key or account key (abx_acct_), instead of AIRBOX_API_KEY, AIRBOX_ACCOUNT_KEY, the project's .env or the saved ones")
 	root.PersistentFlags().BoolVar(&a.asJSON, "json", false, "print JSON, also in a terminal")
 	root.PersistentFlags().StringVar(&a.workspace, "workspace", "", "the workspace an agent's account works in, by id")
 
@@ -111,6 +111,7 @@ Docs: https://airboxhq.dev/docs`,
 		a.claimCommand(),
 		a.workspacesCommand(),
 		a.keysCommand(),
+		a.connectLinkCommand(),
 	)
 
 	return root
@@ -236,6 +237,12 @@ func inCLIWords(err error) error {
 	switch refusal.Code {
 	case "workspace_required":
 		said.Message = "name a workspace with --workspace: airbox workspaces list shows their ids"
+		return &said
+	case "account_key_required":
+		said.Message = "this needs an account key, and the key given is not one. Make an account key on " + settingsPage + ", then run airbox login or set " + accountVariable
+		return &said
+	case "workspace_key_required":
+		said.Message = "this needs a workspace key (abx_test_ or abx_live_), and the key given is an account key. Use a workspace key from --api-key, AIRBOX_API_KEY or airbox login"
 		return &said
 	case "claim_expired":
 		said.Message = unclaimed

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,7 +17,8 @@ import (
 )
 
 type config struct {
-	APIKey string `json:"api_key"`
+	APIKey     string `json:"api_key,omitempty"`
+	AccountKey string `json:"account_key,omitempty"`
 }
 
 // configPath is airbox/config.json in XDG_CONFIG_HOME, ~/.config or, on Windows, %AppData%.
@@ -90,19 +92,25 @@ func mode(key string) string {
 func (a *app) loginCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "login",
-		Short: "Save an API key for the next commands",
-		Long: `Saves an API key in ~/.config/airbox/config.json, readable by you only.
+		Short: "Save an API key or an account key for the next commands",
+		Long: `Saves a key in ~/.config/airbox/config.json, readable by you only. A workspace key
+(abx_test_ or abx_live_) and an account key (abx_acct_) are saved side by side,
+one of each: logging in with one leaves the other.
 
 Paste it at the prompt, or pipe it in: printenv AIRBOX_API_KEY | airbox login
-The key is checked with the API before it is saved.`,
+The key is checked with the API before it is saved. An account key is made on
+` + settingsPage + `.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			key, err := a.readKey()
 			if err != nil {
 				return err
 			}
+			if isAccountKey(key) {
+				return a.loginAccount(cmd, key)
+			}
 			if mode(key) == "" {
-				return errors.New("that is not an Airbox API key: it starts with abx_test_ or abx_live_")
+				return errors.New("that is not an Airbox key: it starts with abx_test_ or abx_live_, or abx_acct_ for an account key")
 			}
 
 			client := airbox.NewClient(key, airbox.WithHTTPClient(a.http()))
@@ -110,7 +118,9 @@ The key is checked with the API before it is saved.`,
 				return err
 			}
 
-			path, err := saveConfig(config{APIKey: key})
+			saved := loadConfig()
+			saved.APIKey = key
+			path, err := saveConfig(saved)
 			if err != nil {
 				return err
 			}
@@ -122,6 +132,25 @@ The key is checked with the API before it is saved.`,
 			return nil
 		},
 	}
+}
+
+// loginAccount checks an account key with GET /account and saves it next to the workspace key.
+func (a *app) loginAccount(cmd *cobra.Command, key string) error {
+	if _, err := a.call(a.context(cmd), http.MethodGet, baseURL()+"/account", key, nil, nil); err != nil {
+		return err
+	}
+	saved := loadConfig()
+	saved.AccountKey = key
+	path, err := saveConfig(saved)
+	if err != nil {
+		return err
+	}
+	if a.json() {
+		return a.print(map[string]string{"mode": "account", "path": path})
+	}
+	fmt.Fprintf(a.stderr, "Saved your account key to %s\n", path)
+
+	return nil
 }
 
 // readKey asks for the key without echoing it in a terminal, and reads standard input otherwise.
@@ -141,7 +170,7 @@ func (a *app) readKey() (string, error) {
 func (a *app) logoutCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
-		Short: "Remove the saved API key",
+		Short: "Remove the saved keys",
 		Args:  cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			path, err := configPath()
@@ -154,7 +183,7 @@ func (a *app) logoutCommand() *cobra.Command {
 				return nil
 			}
 			if err == nil {
-				a.note("Removed the key saved in %s", path)
+				a.note("Removed the keys saved in %s", path)
 			}
 
 			return err
